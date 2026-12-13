@@ -1,6 +1,5 @@
-import os
-
-from frames import place
+import wallpaper
+from motion import close_window, hide, place
 from geometry import cell
 from libqtile import bar, hook, layout, qtile
 from libqtile.config import Group, Key, Screen
@@ -31,6 +30,8 @@ class Smart(layout.Max):
         self.clients.add_client(client, client_position="bottom")
 
     def configure(self, client, screen_rect):
+        if self.group.screen.left.widgets[0].mode:
+            return hide(client)
         r = screen_rect
         screen = self.group.screen
         x, y, w, h = cell(
@@ -45,12 +46,21 @@ class Smart(layout.Max):
 
 class Max(layout.Max):
     def configure(self, client, r):
-        if client is self.clients.current_client:
+        if not self.group.screen.left.widgets[0].mode and client is self.clients.current_client:
             place(client, r.x, r.y, r.width, r.height)
         else:
-            client.hide()
+            hide(client)
 
 
+class Floating(layout.Floating):
+    def configure(self, client, screen_rect):
+        screen = client.group.screen
+        if screen and screen.left.widgets[0].mode:
+            return hide(client)
+        super().configure(client, screen_rect)
+
+
+floating_layout = Floating()
 groups = [Group(str(i)) for i in range(1, 11)]
 layouts = [Smart(), Max()]
 
@@ -73,7 +83,7 @@ def generate_screens(outputs):
             screens.append(
                 Screen(
                     left=Sidebar([Rail()], size, background=clear),
-                    wallpaper=settings.get("wallpaper") or os.getenv("ZZZQ_WALLPAPER"),
+                    wallpaper=settings.get("wallpaper"),
                     wallpaper_mode="fill",
                 )
             )
@@ -84,7 +94,7 @@ def generate_screens(outputs):
 mod = "mod1" if preview else "mod4"
 keys = [
     Key([mod], "Return", lazy.spawn(terminal)),
-    Key([mod], "q", lazy.window.kill()),
+    Key([mod], "q", lazy.function(close_window)),
     Key([mod], "f", lazy.next_layout()),
     Key([mod], "l", lazy.spawn(["swaylock", "-c", "101010"])),
     Key([mod], "Left", lazy.layout.previous()),
@@ -92,6 +102,8 @@ keys = [
     Key([mod], "Up", lazy.layout.previous()),
     Key([mod], "Down", lazy.layout.next()),
     Key([mod], "Escape", lazy.function(close)),
+    Key([mod, "shift"], "t", lazy.function(toggle, "date")),
+    Key([mod], "space", lazy.function(toggle, "find")),
     Key([], "Print", lazy.function(toggle, "capture")),
 ]
 for key, mode in bindings.items():
@@ -141,10 +153,14 @@ def stop():
     stop_children()
 
 
+hook.subscribe.group_window_remove(wallpaper.depart)
+
+
 @hook.subscribe.setgroup
-@hook.subscribe.client_managed
-@hook.subscribe.client_killed
+@hook.subscribe.group_window_add
+@hook.subscribe.group_window_remove
 def update(*args):
     for screen in qtile.screens:
         if screen.left and getattr(screen.left, "window", None):
             screen.left.draw()
+            qtile.call_soon(wallpaper.refresh, screen.left.widgets[0])

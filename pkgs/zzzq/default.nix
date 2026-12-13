@@ -15,6 +15,9 @@
   wf-recorder,
   dbus,
   coreutils,
+  systemd,
+  brightnessctl,
+  fcitx5,
   ...
 }:
 let
@@ -22,23 +25,30 @@ let
   clipboard = runCommand "zzzq-cliphist" { } ''
     install -Dm755 ${cliphist}/bin/cliphist $out/bin/cliphist
   '';
-  # Map the official artwork once at build time. No wallpaper daemon.
-  wallpaper = runCommand "zzzq-aria.jpg" { nativeBuildInputs = [ imagemagick ]; } ''
-    magick ${./aria.jpg} -resize '1920x1080>' src.miff
-    # Cool grayscale ramp and yellow/cyan chroma mask from the prototype.
-    magick src.miff -fx 'max(0,min(1,0.49*r+g+0.13*b-0.45))' \
-      \( -size 1x1 xc:'#08090b' xc:'#111215' xc:'#1d1f21' xc:'#2e3034' xc:'#45474d' xc:'#63666b' +append \) -clut base.miff
-    magick src.miff -fx 'max(0,min(1,3*(g-min(r,b))-0.38))' mask.miff
-    # Bake the sparse signal texture without an idle redraw loop.
-    dots=""
-    for ((i=1; i<=106; i++)); do
-      x=$((i*7919%1920)); y=$((i*i*73%1080)); r=$((1+i%3))
-      dots+=" polygon $x,$((y-r)) $((x+r)),$y $x,$((y+r)) $((x-r)),$y"
-    done
-    magick base.miff \( src.miff -fill '#aec510' -colorize 100 \) mask.miff -compose Over -composite \
-      -fx 'u*(1-0.65*pow(abs(2*i/w-1),3))*(1-0.36*pow(abs(2*j/h-1),3))*(j%4==3?0.88:1)' \
-      -fill '#cde31c55' -draw 'rectangle 154,282 268,283 rectangle 442,595 483,597 rectangle 615,378 686,379 rectangle 1458,242 1510,244 rectangle 1520,680 1635,681' \
-      -fill '#cde31c66' -draw "$dots" -quality 93 jpg:$out
+  # Static color separation and hatching. The pointer only changes lattice illumination.
+  wallpaper = runCommand "zzzq-portrait.jpg" { nativeBuildInputs = [ (lib.getBin imagemagick) ]; } ''
+    magick ${./portrait.webp} -resize x1150 src.miff
+    magick src.miff -alpha extract alpha.miff
+    magick src.miff -alpha off -colorspace Gray -colorspace sRGB \
+      \( xc:'#08080c' xc:'#242431' xc:'#54505e' xc:'#81737b' xc:'#c0bbaf' +append \) -clut base.miff
+    magick src.miff -alpha off -fx 'max(0,min(1,(r-g)*1.65))' mask.miff
+    magick base.miff \( src.miff -fill '#ef5478' -colorize 100 \) mask.miff -composite pink.miff
+    magick src.miff -alpha off -fx 'max(0,min(1,(g-r)*2))' mask.miff
+    magick pink.miff \( src.miff -fill '#dbf31a' -colorize 100 \) mask.miff -composite \
+      -fx 'u*((i+j)%8<3?0.55:0.97)*(j%4==0?0.88:1)' \
+      alpha.miff -compose CopyOpacity -composite figure.miff
+    # Two strokes follow the actual alpha silhouette, including gaps in the hair.
+    magick alpha.miff -morphology Dilate Disk:14 outer.miff
+    magick alpha.miff -morphology Dilate Disk:9 inner.miff
+    magick src.miff -fill '#100f16' -colorize 100 outer.miff -compose CopyOpacity -composite outline.miff
+    magick src.miff -fill '#e1dcd2' -colorize 100 inner.miff -compose CopyOpacity -composite rim.miff
+    magick outline.miff rim.miff -compose Over -composite figure.miff -composite sticker.miff
+    magick -size 1080x1080 xc:'#0c0d11' -fill '#e05d76' \
+      -draw 'polygon 0,0 525,0 244,1080 0,1080' -fill '#aabb20' \
+      -draw 'polygon 0,0 369,0 88,1080 0,1080' \
+      -fx 'u*(i<560?((i+j)%9<4?0.52:0.92):1)' \
+      sticker.miff -geometry -123-34 -compose Over -composite \
+      -fx 'u*(1-0.46*max(0,min(1,(i-450)/600)))' -strip -quality 94 jpg:$out
   '';
 in
 stdenvNoCC.mkDerivation {
@@ -48,6 +58,7 @@ stdenvNoCC.mkDerivation {
   nativeBuildInputs = [ makeWrapper ];
   installPhase = ''
     mkdir -p $out/{bin,share/wayland-sessions,lib/zzzq}
+    install -Dm644 ${./LICENSE.zzzUI} $out/share/licenses/zzzq/zzzUI
     cp *.py $out/lib/zzzq/
     makeWrapper ${qtile}/bin/qtile $out/bin/zzzq \
      --set XDG_CURRENT_DESKTOP ZZZQ --set XDG_SESSION_TYPE wayland \
@@ -64,6 +75,9 @@ stdenvNoCC.mkDerivation {
          wf-recorder
          dbus
          coreutils
+         systemd
+         brightnessctl
+         fcitx5
        ]
      } \
      --add-flags "start -b wayland -c $out/lib/zzzq/config.py"

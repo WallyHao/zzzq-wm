@@ -31,7 +31,7 @@ let
           };
           programs.zzzq = {
             enable = true;
-            panelWidth = 320;
+            contextWidth = 320;
           };
         }
       ];
@@ -46,7 +46,6 @@ let
       package.qtile
       pkgs.foot
       pkgs.grim
-      pkgs.wlr-randr
       pkgs.bash
       pkgs.coreutils
     ];
@@ -60,7 +59,7 @@ in
   modules =
     assert builtins.elem os.programs.zzzq.package os.services.displayManager.sessionPackages;
     assert os.programs.zzzq.package.outPath == package.outPath;
-    assert (builtins.fromJSON hm.xdg.configFile."zzzq/settings.json".text).panelWidth == 320;
+    assert (builtins.fromJSON hm.xdg.configFile."zzzq/settings.json".text).contextWidth == 320;
     pkgs.runCommand "zzzq-modules" { } ''
       test -f ${package}/share/wayland-sessions/zzzq.desktop
       touch "$out"

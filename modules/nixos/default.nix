@@ -24,6 +24,16 @@ in
     programs.xwayland.enable = lib.mkDefault true;
     security.pam.services.swaylock = { };
     security.polkit.enable = true;
+
+    # graphical-session.target is RefuseManualStart=yes. Pull it in through a
+    # target the compositor can start explicitly.
+    systemd.user.targets.zzzq-session = {
+      description = "ZZZQ graphical session";
+      bindsTo = [ "graphical-session.target" ];
+      startLimitBurst = 5;
+      startLimitIntervalSec = 10;
+    };
+
     xdg.portal = {
       enable = true;
       wlr.enable = true;

@@ -12,14 +12,14 @@ import tempfile
 import time
 from pathlib import Path
 
-from appearance import verify_frames, verify_rails, verify_resize
+from appearance import frame, verify_frames, verify_rails, verify_resize
 
 src, package, closure, baseline = map(Path, sys.argv[1:])
 files = [
     src / "flake.nix",
-    *src.glob("modules/**/*.nix"),
-    *src.glob("pkgs/**/*.nix"),
-    *src.glob("pkgs/**/*.py"),
+    * src.glob("modules/**/*.nix"),
+    * src.glob("pkgs/**/*.nix"),
+    * src.glob("pkgs/**/*.py"),
 ]
 lines = {
     str(p.relative_to(src)): len(p.read_text().splitlines()) for p in sorted(files)
@@ -43,7 +43,7 @@ report = {
         "wallpaper": sum(
             Path(p).stat().st_size
             for p in (closure / "store-paths").read_text().splitlines()
-            if p.endswith("-zzzq-aria.jpg")
+            if p.endswith("-zzzq-portrait.jpg")
         ),
         "closure_nar": nar,
         "qtile_nar": qtile,
@@ -141,16 +141,41 @@ def probe(root):
             )
             report["resolution"] = [w, h]
             verify_rails(call, env, w, h)
+            # Only the right lattice changes with pointer motion. No time-based pulse.
+            call("self.core.warp_pointer(250,250)")
+            a = frame(env, w, h)
+            call("self.core.warp_pointer(987,315)")
+            b = frame(env, w, h)
+            c = frame(env, w, h)
+            dot = (315 * w + 987) * 3
+            gap = dot + 15
+            assert b[dot + 1] > a[dot + 1] + 100
+            assert a[gap:gap+3] == b[gap:gap+3]
+            assert a[-w:] == b[-w:] == c[-w:]
+            assert b[dot:dot+3] == c[dot:dot+3]
+            report["lattice"] = "responds to pointer, stable at rest"
             report["rail_pixels"] = "transparent gaps, rounded and tilted selection"
             assert usable == w - (
                 2 * max(10, min(28, round(w * 0.013)))
                 + max(58, min(82, round(w * 0.05)))
             )
-            call(left + ".show('apps')")
-            time.sleep(0.8)
+            call("self.core.warp_pointer(250,250)")
+            call(f"({left}.show('apps'), self.call_later(.065, lambda r={left}: "
+                 "setattr(r, 'mid_alpha', r.dock.opacity))) and None")
+            time.sleep(.8)
+            assert call(f"0 < {left}.mid_alpha < 1 and {left}.dock.opacity == 1")
+            assert not call(left + ".phase[2]")
+            panel = frame(env, w, h)
+            corner = (17 * w + w - 18) * 3
+            assert panel[corner:corner+3] == a[corner:corner+3]
+            assert panel[w * 2:w * 3] == a[w * 2:w * 3]
+            assert panel[w * h:w * h + w] != a[w * h:w * h + w]
             assert call("len(" + left + ".rows)") > 0
             stats["launcher"] = memory(proc.pid)
-            call(left + ".show(None)")
+            call(f"({left}.show(None), self.call_later(.065, lambda r={left}: "
+                 "setattr(r, 'mid_exit', r.dock.opacity))) and None")
+            time.sleep(.55)
+            assert call(f"0 < {left}.mid_exit < 1")
             for _ in range(3):
                 assert (
                     call(
@@ -163,7 +188,7 @@ def probe(root):
                     break
 
             def tiles():
-                time.sleep(0.25)
+                time.sleep(.52)
                 rects = call(
                     "[(w.x,w.y,w.width,w.height) for w in self.current_group.windows]"
                 )
@@ -175,47 +200,80 @@ def probe(root):
                 return rects
 
             initial = tiles()
+            assert call(f"{left}.phase[2] and {left}.phase[3] is None")
+            for index in (1, 0):
+                call(f"(self.groups[{index}].toscreen(), self.call_later(.09, "
+                     f"lambda r={left}: setattr(r, 'mid_wall', r.phase[5]))) and None")
+                time.sleep(.32)
+                assert call(f"0 < {left}.mid_wall < 1 and {left}.phase[5] == {1-index}")
+            report["wallpaper"] = "crossfade in both directions, fixed dots on empty workspace"
             verify_frames(call, env, w, h)
-            call(left + ".show('date')")
-            time.sleep(0.35)
-            for delta in (1, 0, -1):
-                x, y, a, b = call(
-                    f"next(hit[:4] for hit in {left}.hits if hit[-1]==('month',{delta}))"
-                )
-                call(f"{left}.button_press({x + a / 2},{y + b / 2},1)")
-                assert call(left + ".month_offset") == delta
-            call(left + ".process_key_press(0xff50)")
-            assert call(left + ".month_offset") == 0
+            call("self.current_window.toggle_floating()")
+            call(left + ".show('data')")
+            assert not call("any(w.is_visible() for w in self.current_group.windows)")
             call(left + ".show(None)")
-            assert tiles() == initial
+            assert call("all(w.is_visible() for w in self.current_group.windows)")
+            call("self.current_window.toggle_floating()")
+            initial = tiles()
+
+            def keys(*codes):
+                # Exercise Qtile's keyboard grab, including symbol dispatch.
+                values = [ord(k) if isinstance(k, str) else k for k in codes]
+                assert call(f"[self.core.handle_keyboard_key(k,0) for k in {values}]") == [True] * len(values)
+
+            def state():
+                return call(f"({left}.mode,{left}.selected,{left}.query)")
 
             def click(action):
-                a, b, c, d = call(
-                    f"next(hit[:4] for hit in {left}.hits if hit[-1]=={action!r})"
-                )
-                call(f"{left}.button_press({a + c / 2},{b + d / 2},1)")
-                time.sleep(0.25)
+                a, b, c, d = call(f"next(hit[:4] for hit in {left}.hits if hit[-1]=={action!r})")
+                call(f"{left}.button_press({a+c/2},{b+d/2},1)")
+                time.sleep(.48)
 
-            for section, child in [
-                ("find", "windows"),
-                ("control", "audio"),
-                ("tools", "session"),
-            ]:
-                click(section)
-                x, area = call("(self.current_screen.dx,self.current_screen.dwidth)")
-                assert area == usable - min(w * 45 // 100, 500)
-                opened = tiles()
-                assert all(x <= p < p + a <= x + area for p, q, a, b in opened)
-                click(child)
-                assert call(f"repr({left}.mode)") == child
-                assert tiles() == opened
-                if section == "find":
-                    click(("back", None))
+            for mode in ("date", "data", "control", "find"):
+                click(mode)
+                assert call(left + ".dock.width") == usable
+                assert not call("any(w.is_visible() for w in self.current_group.windows)")
+                if mode in ("date", "data"):
+                    keys("j", "l", "/", 0xff53)
+                    assert state() == (mode, 0, "")
+                    assert call(f"len({left}.hits)==9 and not {left}.rows")
+                elif mode == "control":
+                    # Cross several rows without yielding between motion events.
+                    bounds = call(left + ".row_bounds")
+                    points = [(x + a / 2, y + b / 2) for _, x, y, a, b in bounds]
+                    _, x, y, a, b = bounds[3]
+                    gap = (x + a / 2, y + b + 3)
+                    moves = [points[i] for i in (5, 0, 4, 1, 3)] + [gap, (-1, -1)]
+                    assert call(f"[({left}.dock.process_pointer_motion(x,y), "
+                                f"{left}.selected)[1] for x,y in {moves!r}]") == [5, 0, 4, 1, 3, 3, 3]
+                    assert call(f"'row' not in {left}.transitions")
+                    keys(0xff0d)
+                    assert state() == ("audio", 0, "")
+                    keys("h", "k", "k", "k")
+                    assert state() == ("control", 0, "")
+                    keys("/", "a")
+                    assert call(f"0 < len({left}.rows) < 8")
+                    keys(0xff1b)
+                    report["selection"] = "rapid hover, separator, leave, Enter, keyboard and filter"
+                    keys("l", "j", "j", "l")
+                    assert state() == ("brightness", 0, "")
+                    keys("h")
+                    assert state() == ("devices", 2, "")
+                    keys(0xff51, 0xff54, 0xff53, 0xff51)
+                    assert state() == ("control", 1, "")
                 else:
-                    call(left + ".process_key_press(65307)")
-                assert call(f"repr({left}.mode)") == section
-                call(left + ".process_key_press(65307)")
+                    keys("j", "j", "k", "l", "h")
+                    assert state() == ("find", 1, "")
+                    keys("/", "k", "e", "y", 0xff0d, "l")
+                    assert state() == ("keys", 0, "")
+                    click(("back", None))
+                    assert state() == ("find", 0, "key")
+                    keys(0xff1b)
+                keys(0xff1b)
+                assert call(left + ".mode is None")
                 assert tiles() == initial
+                assert call("all(w.is_visible() for w in self.current_group.windows)")
+            report["panels"] = "transparent margins, rounded frame, hidden clients, read-only dashboards, keyboard and mouse history"
             stats["three_clients"] = memory(proc.pid)
             for cycle in (20, 40, 60):
                 # Let the compositor paint between resizes, without launching 120 IPC clients.
@@ -230,6 +288,13 @@ def probe(root):
             report["rss_change_20_to_60_KiB"] = (
                 stats["after_60_cycles"]["Rss"] - stats["after_20_cycles"]["Rss"]
             )
+            call("(__import__('motion').close_window(self), "
+                 "self.call_later(.055, lambda c=self.current_window, r=self: "
+                 "setattr(r, 'mid_close', c.opacity))) and None")
+            time.sleep(.95)
+            assert call("0 < self.mid_close < 1 and len(self.current_group.windows) == 2")
+            assert call("all(c._rect == c._target for c in self.current_group.windows)")
+            report["motion"] = "panel entry and exit, window fade and reflow, interrupted transitions"
             (Path(root) / "exit-test").touch()
             time.sleep(0.8)
             for _ in range(10):
@@ -237,6 +302,7 @@ def probe(root):
                     break
             else:
                 raise AssertionError("Foot windows did not close")
+            assert call(f"not {left}.phase[2] and {left}.phase[4] is None")
             stats["idle_again"] = memory(proc.pid)
             report["resize_modes"] = verify_resize(call, env, w, h)
             assert "ERROR" not in log.read_text(), log.read_text()

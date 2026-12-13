@@ -3,80 +3,89 @@
   "qtile": "0.37.1",
   "lines": {
     "flake.nix": 64,
-    "modules/home-manager/default.nix": 33,
+    "modules/home-manager/default.nix": 46,
     "modules/nixos/default.nix": 38,
-    "pkgs/zzzq/default.nix": 87,
-    "pkgs/zzzq/desktop/config.py": 150,
-    "pkgs/zzzq/desktop/frames.py": 73,
+    "pkgs/zzzq/default.nix": 99,
+    "pkgs/zzzq/desktop/config.py": 166,
+    "pkgs/zzzq/desktop/dashboard.py": 122,
+    "pkgs/zzzq/desktop/frames.py": 75,
     "pkgs/zzzq/desktop/geometry.py": 19,
-    "pkgs/zzzq/desktop/icons.py": 77,
-    "pkgs/zzzq/desktop/menus.py": 357,
-    "pkgs/zzzq/desktop/month.py": 162,
-    "pkgs/zzzq/desktop/paint.py": 183,
-    "pkgs/zzzq/desktop/panel.py": 552,
+    "pkgs/zzzq/desktop/icons.py": 116,
+    "pkgs/zzzq/desktop/menus.py": 551,
+    "pkgs/zzzq/desktop/month.py": 122,
+    "pkgs/zzzq/desktop/motion.py": 94,
+    "pkgs/zzzq/desktop/paint.py": 218,
+    "pkgs/zzzq/desktop/panel.py": 632,
     "pkgs/zzzq/desktop/settings.py": 30,
+    "pkgs/zzzq/desktop/wallpaper.py": 175,
+    "pkgs/zzzq/desktop/zero.py": 79,
     "pkgs/zzzq/preview.nix": 15
   },
-  "total_lines": 1840,
+  "total_lines": 2661,
   "bytes": {
-    "source_code": 59184,
-    "package_files": 55270,
-    "wallpaper": 272693,
-    "closure_nar": 1065835440,
+    "source_code": 91548,
+    "package_files": 88170,
+    "wallpaper": 678140,
+    "closure_nar": 1167281792,
     "qtile_nar": 672890424,
-    "delta_nar": 392945016,
-    "outside_system_nar": 74459944
+    "delta_nar": 494391368,
+    "outside_system_nar": 74899576
   },
   "qtile_process_KiB": {
     "idle": {
-      "Rss": 83968,
-      "Pss": 54063,
-      "Private_Clean": 88,
-      "Private_Dirty": 50168
+      "Rss": 88944,
+      "Pss": 59368,
+      "Private_Clean": 56,
+      "Private_Dirty": 55272
     },
     "launcher": {
-      "Rss": 86912,
-      "Pss": 55616,
-      "Private_Clean": 52,
-      "Private_Dirty": 52208
+      "Rss": 96796,
+      "Pss": 66188,
+      "Private_Clean": 68,
+      "Private_Dirty": 62568
     },
     "three_clients": {
-      "Rss": 99348,
-      "Pss": 66952,
-      "Private_Clean": 140,
-      "Private_Dirty": 61348
+      "Rss": 104396,
+      "Pss": 72714,
+      "Private_Clean": 112,
+      "Private_Dirty": 66936
     },
     "after_20_cycles": {
-      "Rss": 99376,
-      "Pss": 66944,
-      "Private_Clean": 140,
-      "Private_Dirty": 61376
+      "Rss": 104428,
+      "Pss": 73675,
+      "Private_Clean": 204,
+      "Private_Dirty": 66968
     },
     "after_40_cycles": {
-      "Rss": 99376,
-      "Pss": 66378,
-      "Private_Clean": 60,
-      "Private_Dirty": 61376
+      "Rss": 104448,
+      "Pss": 73695,
+      "Private_Clean": 204,
+      "Private_Dirty": 66988
     },
     "after_60_cycles": {
-      "Rss": 99376,
-      "Pss": 66386,
-      "Private_Clean": 60,
-      "Private_Dirty": 61376
+      "Rss": 104460,
+      "Pss": 73707,
+      "Private_Clean": 204,
+      "Private_Dirty": 67000
     },
     "idle_again": {
-      "Rss": 99396,
-      "Pss": 68026,
-      "Private_Clean": 60,
-      "Private_Dirty": 64500
+      "Rss": 111272,
+      "Pss": 82203,
+      "Private_Clean": 260,
+      "Private_Dirty": 76916
     }
   },
   "resolution": [
     1280,
     720
   ],
+  "lattice": "responds to pointer, stable at rest",
   "rail_pixels": "transparent gaps, rounded and tilted selection",
-  "rss_change_20_to_60_KiB": 0,
+  "wallpaper": "crossfade in both directions, fixed dots on empty workspace",
+  "selection": "rapid hover, separator, leave, Enter, keyboard and filter",
+  "panels": "transparent margins, rounded frame, hidden clients, read-only dashboards, keyboard and mouse history",
+  "rss_change_20_to_60_KiB": 32,
+  "motion": "panel entry and exit, window fade and reflow, interrupted transitions",
   "resize_modes": [
     [
       1600,

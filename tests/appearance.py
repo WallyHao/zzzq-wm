@@ -3,6 +3,8 @@
 import subprocess
 import time
 
+from headless import resize
+
 
 def frame(env, width, height):
     time.sleep(0.15)
@@ -18,6 +20,7 @@ def frame(env, width, height):
 
 def verify_frames(call, env, width, height):
     for count in (3, 1):
+        time.sleep(.5)
         rects = call(
             "[(w.x,w.y,w.width,w.height,w.borderwidth,w.has_focus) for w in self.current_group.windows if w.is_visible()]"
         )
@@ -26,7 +29,7 @@ def verify_frames(call, env, width, height):
         pad = call("self.current_screen.left.widgets[0].hits[0][1]")
         assert min(r[1] for r in rects) == pad
         assert max(y + h + 2 * b for _, y, _, h, b, _ in rects) == height - pad
-        for x, y, w, _, b, focused in rects:
+        for x, y, w, h, b, focused in rects:
             assert b == 10
 
             def sample(dx, dy, x=x, y=y, pixels=pixels):
@@ -34,12 +37,15 @@ def verify_frames(call, env, width, height):
                 return tuple(pixels[i : i + 3])
 
             accent = (205, 227, 28) if focused else (73, 73, 73)
-            assert sample(w // 2, 5) == accent, rects
-            assert sample(36, 5) == accent and sample(42, 5) == (5, 5, 5)
+            for dy in (5, h + 2 * b - 5):
+                assert sample(w // 2, dy) == (52, 52, 55), rects
+                for dx in (36, w + 2 * b - 36):
+                    assert sample(dx, dy) == accent, (dx, dy, sample(dx, dy))
         call("self.next_layout()")
 
 
 def verify_rails(call, env, width, height):
+    time.sleep(.45)
     normal = frame(env, width, height)
     bar = "self.current_screen.left"
     call(bar + ".window.hide()")
@@ -65,7 +71,7 @@ def verify_rails(call, env, width, height):
         bright = [
             j
             for j in range(base)
-            if row[j * 3] > 160 and row[j * 3 + 1] > 180 and row[j * 3 + 2] < 70
+            if row[j * 3 : j * 3 + 3] == bytes((205, 227, 28))
         ]
         return max(bright) - min(bright), min(bright)
 
@@ -82,12 +88,7 @@ def verify_resize(call, env, width, height):
     widget = left + ".widgets[0]"
     modes = [(1600, 960), (936, 1024), (1920, 1044), (width, height)]
     for i, (w, h) in enumerate(modes):
-        subprocess.run(
-            ["wlr-randr", "--output", port, "--custom-mode", f"{w}x{h}"],
-            env={**env, "WAYLAND_DISPLAY": "wayland-0"},
-            check=True,
-            timeout=5,
-        )
+        resize(env, port, w, h)
         for _ in range(12):
             time.sleep(0.2)
             if call("(self.screens[0].width,self.screens[0].height)") == (w, h):
@@ -120,8 +121,10 @@ def verify_resize(call, env, width, height):
         )
         verify_rails(call, env, w, h)
         # Leave a panel open for the next resize, alternating root menus.
-        click(-3 if i % 2 == 0 else -1)
-        assert call("repr(" + widget + ".mode)") == ("find" if i % 2 == 0 else "tools")
-        assert call(widget + ".dock.width") == min(500, w * 45 // 100)
+        click(-2 if i % 2 == 0 else -1)
+        assert call("repr(" + widget + ".mode)") == (
+            "find" if i % 2 == 0 else "control"
+        )
+        assert call(widget + ".dock.width") == w - call(widget + ".base")
     call(widget + ".show(None)")
     return modes

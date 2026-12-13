@@ -1,20 +1,43 @@
+import os
 import subprocess
 import time
+from collections import deque
 
+import dashboard
 import month
 import paint
 import psutil
+import wallpaper
+import zero
 from libqtile import bar
 from libqtile.log_utils import logger
 from libqtile.widget.base import ORIENTATION_VERTICAL, _Widget
-from menus import capture, copy, hints, indicators, provide, sections, shortcuts, titles
+from menus import (
+    capture,
+    copy,
+    hints,
+    indicators,
+    metrics,
+    provide,
+    sections,
+    shortcuts,
+    titles,
+)
+from motion import progress
 from settings import ink, lime, muted, preview, settings, white
 
-search_modes = ("apps", "keys", "windows", "clipboard", "overview")
+read_only = ("date", "data")
+
+
+def matches(label, action, query):
+    parts = [label]
+    if isinstance(action, str):
+        parts.extend((hints.get(action, ""), shortcuts.get(action, "")))
+    return query.casefold() in " ".join(parts).casefold()
 
 
 def panel_width(screen):
-    return min(settings.get("panelWidth", 500), screen.width * 45 // 100)
+    return screen.width - screen.left.size
 
 
 def close(q):
@@ -39,9 +62,16 @@ class Rail(_Widget):
         self.dock = None
         self.hover = None
         self.status = {}
+        self.history = deque(maxlen=40)
+        self.transitions = {}
+        self.departure = None
+        self.pending = False
+        self.wall_fade = None
+        self.wall_pending = False
+        self.phase = None
         self.sampled = -10
+        self.sampling = False
         self.battery = "AC"
-        self.pointer_row = None
         self.hits = []
 
     @property
@@ -50,9 +80,9 @@ class Rail(_Widget):
 
     def _configure(self, qtile, bar):
         # Hits belong to one layout only. The new positions are registered
-        # by draw after Qtile has finished reconfiguring both bars.
+        # by draw after Qtile has finished reconfiguring the output.
         self.hits = []
-        self.hover = self.pointer_row = None
+        self.hover = None
         if self.dock:
             extra = panel_width(bar.screen)
             x = bar.x + bar.width
@@ -66,8 +96,9 @@ class Rail(_Widget):
                     bar.widget_ungrab_keyboard()
                 self.release_panel()
         super()._configure(qtile, bar)
-        if self.mode and self.dock:
-            bar.fullsize = self.base + self.dock.width
+        self.phase = None
+        if not settings.get("lattice", True) and not settings.get("wallpaper") and os.getenv("ZZZQ_WALLPAPER"):
+            self.timeout_add(.05, wallpaper.refresh, (self,))
         bar.window.process_pointer_motion = self.motion
 
     def motion(self, x, y):
@@ -95,9 +126,14 @@ class Rail(_Widget):
             ),
             None,
         )
-        if row != self.pointer_row:
-            self.pointer_row = row
-            self.draw()
+        # A separator is not a new selection. Keep mouse, Enter and context
+        # on the same row even when the pointer leaves the list.
+        if row is not None and row != self.selected:
+            self.selected = row
+            # Coalesce a burst of motion events before painting the latest row.
+            if not self.pending:
+                self.pending = True
+                self.qtile.call_soon(self.repaint)
 
     def release_panel(self):
         if self.dock:
@@ -113,7 +149,30 @@ class Rail(_Widget):
         super().finalize()
 
     def timer_setup(self):
+        self.sample()
         self.tick()
+        if not settings.get("wallpaper") and os.getenv("ZZZQ_WALLPAPER") and settings.get("lattice", True):
+            wallpaper.update(self)
+
+    def sample(self):
+        if self.finalized:
+            return
+        if not self.sampling:
+            self.sampling = True
+            self.qtile.run_in_executor(metrics).add_done_callback(self.update_metrics)
+        self.timeout_add(3, self.sample)
+
+    def update_metrics(self, future):
+        self.sampling = False
+        if future.cancelled():
+            return
+        try:
+            self.status.update(future.result())
+            self.history.append((self.status["cpu"], self.status["memory"]))
+        except Exception as error:
+            logger.warning("ZZZQ metrics: %s", type(error).__name__)
+        if not self.finalized:
+            self.draw()
 
     def tick(self):
         battery = psutil.sensors_battery()
@@ -121,26 +180,24 @@ class Rail(_Widget):
         self.draw()
         self.timeout_add(60 - time.time() % 60, self.tick)
 
-    def show(self, mode, path=()):
+    def show(self, mode, path=(), restore=None):
         q, b = self.qtile, self.bar
         self.generation += 1
         was_open = bool(self.mode)
         self.path = path
         self.mode = mode
+        self.hits = [hit for hit in self.hits if hit[0] < self.base]
         self.slider = None
-        self.keyboard = False
-        self.opened = time.monotonic() if not was_open else 0
-        self.pointer_row = None
+        self.opened = time.monotonic()
+        self.duration = .1 if mode and was_open else .15 if mode else .12
         self.row_bounds = []
-        self.query = ""
+        self.searching = False
+        self.selected, self.query = restore or (0, "")
         self.rows = self.items = []
-        self.selected = 0
         if not mode:
             b.widget_ungrab_keyboard()
         extra = panel_width(b.screen) if mode else 0
-        # Reserve the panel in the screen geometry. Reuse the same Wayland
-        # surface: repeated Internal.place resizes retain buffers on 0.37.1.
-        b.fullsize = self.base + extra
+        # Keep client geometry intact. Layouts hide clients for the panel lifetime.
         if mode:
             if not self.dock:
                 x = b.x + self.base
@@ -150,30 +207,31 @@ class Rail(_Widget):
                     x + self.base, y, button
                 )
                 self.dock.process_pointer_motion = self.dock_motion
-                self.dock.process_pointer_leave = lambda *args: self.dock_motion(-1, -1)
+                self.dock.process_pointer_leave = lambda * args: self.dock_motion(-1, -1)
                 self.dock.process_key_press = self.process_key_press
                 self.dock.process_window_expose = self.draw
+                self.dock.opacity = 0
             self.dock.unhide()
-        elif self.dock:
-            self.dock.hide()
+        if self.dock:
+            self.start_alpha = self.dock.opacity * (.72 if mode and was_open else 1)
+            self.animate(self.generation)
         b.draw()
         if was_open != bool(mode):
-            b.screen.group.layout_all()
+            wallpaper.refresh(self)
+            b.screen.group.layout_all(focus=not mode)
         if not mode:
             return
         if not was_open:
             b.widget_grab_keyboard(self)
 
-        self.timeout_add(0.025, self.animate, (self.generation,))
-        if mode == "control" and time.monotonic() - self.sampled > 3:
+        if mode in ("control", "audio", "volume") and time.monotonic() - self.sampled > 3:
             self.sampled = time.monotonic()
             self.qtile.run_in_executor(indicators).add_done_callback(self.update_status)
+        if mode == "data":
+            return
         if mode in sections:
             self.items = [(titles[m], m) for m in sections[mode]]
-            if mode == "tools":
-                self.status["stats"] = f"RAM {psutil.virtual_memory().percent:.0f}%"
         elif mode == "date":
-            self.month_offset = 0
             if settings.get("weatherCity"):
                 self.load(mode)
         elif mode == "windows":
@@ -194,19 +252,51 @@ class Rail(_Widget):
             ]
         else:
             self.load(mode)
+        # Qtile may deliver the next key before its queued bar repaint.
+        self.filter_rows()
+
+    def filter_rows(self):
+        self.rows = [row for row in self.items if matches(*row, self.query)]
+        if self.rows:
+            self.selected = min(self.selected, len(self.rows) - 1)
 
     def update_status(self, future):
-        if not future.cancelled():
-            self.status = future.result()
-            if self.mode == "control" and not self.finalized:
-                self.draw()
+        if future.cancelled():
+            return
+        try:
+            self.status.update(future.result())
+        except Exception as error:
+            logger.warning("ZZZQ status: %s", type(error).__name__)
+        if not self.finalized:
+            self.draw()
 
     def animate(self, generation):
         if generation != self.generation or self.finalized:
             return
+        t = progress(self.opened, self.duration)
+        self.dock.opacity = self.start_alpha * (1 - t) + (t if self.mode else 0)
+        if t < 1:
+            self.timeout_add(1 / 60, self.animate, (generation,))
+        elif not self.mode:
+            self.dock.hide()
+
+    def tween(self, key, target, duration):
+        start, end, since = self.transitions.get(key, (target, target, 0))
+        t = progress(since, duration)
+        value = start + (end - start) * t
+        if end != target:
+            self.transitions[key] = value, target, time.monotonic()
+        elif t == 1:
+            self.transitions[key] = target, target, 0
+            return target
+        if not self.pending:
+            self.pending = True
+            self.timeout_add(1 / 60, self.repaint)
+        return value
+
+    def repaint(self):
+        self.pending = False
         self.draw()
-        if time.monotonic() - self.opened < 0.18:
-            self.timeout_add(0.025, self.animate, (generation,))
 
     def load(self, mode):
         generation = self.generation
@@ -225,6 +315,11 @@ class Rail(_Widget):
                     "proxy",
                     "power",
                     "bluetooth",
+                    "ime",
+                    "volume",
+                    "brightness",
+                    "cpu",
+                    "memory",
                 ):
                     self.items = [("Preview · Read only", None)] + [
                         (name, None) for name, _ in self.items
@@ -241,7 +336,7 @@ class Rail(_Widget):
         if action is None:
             return
         if isinstance(action, str):
-            return self.show(action, (*self.path, self.mode))
+            return self.show(action, (*self.path, self.snapshot()))
         if isinstance(action, list):
             self.sampled = -10
             close(q)
@@ -250,17 +345,26 @@ class Rail(_Widget):
         kind, value = action
         if kind == "back":
             return self.back()
-        if kind == "month":
-            self.month_offset = (
-                max(-1200, min(1200, self.month_offset + value)) if value else 0
-            )
+        if kind == "confirm_kill":
+            pid, name, created = value
+            self.path = (*self.path, self.snapshot())
+            self.searching = False
+            self.mode = "confirm"
+            self.items = [
+                ("Cancel", ("back", None)),
+                (
+                    "Confirm / End " + name[:20],
+                    ("terminate", (pid, created)),
+                ),
+            ]
+            self.selected = 0
+            self.query = ""
             self.draw()
             return
         if kind == "confirm":
-            self.path = (*self.path, self.mode)
+            self.path = (*self.path, self.snapshot())
+            self.searching = False
             self.mode = "confirm"
-            self.pointer_row = None
-            self.keyboard = True
             self.items = [
                 ("Cancel", ("back", None)),
                 ("Confirm / " + value, ("execute", value)),
@@ -282,104 +386,106 @@ class Rail(_Widget):
                 q.stop()
             else:
                 q.spawn(["systemctl", value])
+        if kind == "terminate":
+            pid, created = value
+            try:
+                process = psutil.Process(pid)
+                if abs(process.create_time() - created) < 0.01:
+                    process.terminate()
+            except psutil.Error:
+                pass
         if kind == "capture":
-            q.call_later(0.2, q.run_in_executor, capture, value)
+            q.call_later(.21, q.run_in_executor, capture, value)
         if kind == "copy":
             q.run_in_executor(copy, value)
 
+    def snapshot(self):
+        return self.mode, self.selected, self.query
+
     def back(self):
         if self.path:
-            self.show(self.path[-1], self.path[:-1])
+            parent, index, query = self.path[-1]
+            self.show(parent, self.path[:-1], (index, query))
         else:
             self.show(None)
 
     def process_key_press(self, key):
         if not self.mode:
             return
-        if key == 0xFF1B:
-            return self.back()
-        if self.mode == "date":
-            delta = {0xFF51: -1, 0xFF52: -1, 0xFF53: 1, 0xFF54: 1, 0xFF50: 0, 0xFF0D: 0}
-            if key in delta:
-                self.run(("month", delta[key]))
-            return
-        if key == 0xFF0D:
-            if self.rows:
-                self.run(
-                    self.rows[
-                        self.selected if self.pointer_row is None else self.pointer_row
-                    ][1]
-                )
-            return
-        self.pointer_row = None
-        self.keyboard = True
-        if key in (0xFF52, 0xFF54):
-            self.selected = (self.selected + (1 if key == 0xFF54 else -1)) % max(
-                1, len(self.rows)
-            )
-        elif self.mode in search_modes:
-            if key == 0xFF08:
+        if self.searching:
+            if key == 0xff1b:
+                self.searching = False
+                self.query = ""
+            elif key in (0xff0d, 0xff52, 0xff54):
+                self.searching = False
+                if key != 0xff0d:
+                    return self.process_key_press(key)
+                return self.draw()
+            elif key == 0xff08:
                 self.query = self.query[:-1]
             elif 32 <= key < 127:
                 self.query += chr(key)
             self.selected = 0
+        elif key in (0xff51, ord("h"), 0xff1b):
+            if key == 0xff1b and self.query:
+                self.query = ""
+                self.selected = 0
+            else:
+                return self.back()
+        elif self.mode in read_only:
+            return
+        elif key == ord("/") and self.mode != "confirm":
+            self.searching = True
+            self.query = ""
+            self.selected = 0
+        elif key in (0xff52, 0xff54, ord("j"), ord("k")):
+            delta = 1 if key in (0xff54, ord("j")) else -1
+            self.selected = max(0, min(len(self.rows) - 1, self.selected + delta))
+        elif key in (0xff53, ord("l"), 0xff0d):
+            if self.rows:
+                self.run(self.rows[self.selected][1])
+            return
         self.draw()
 
     def button_press(self, x, y, button):
         if button in (4, 5) and self.mode:
             return self.process_key_press(0xFF52 if button == 4 else 0xFF54)
-        if button == 1 and self.mode == "control" and self.slider and not preview:
-            sx, sy, length = self.slider
+        if (
+            button == 1
+            and self.mode in ("audio", "volume", "brightness")
+            and self.slider
+            and not preview
+        ):
+            sx, sy, length, kind = self.slider
             if sx <= x <= sx + length and abs(y - sy) < 18:
-                volume = round(100 * (x - sx) / length)
-                self.qtile.spawn(
-                    ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", str(volume) + "%"]
-                )
-                self.status["volume"] = volume
+                level = round(100 * (x - sx) / length)
+                if kind == "brightness":
+                    level = max(1, level)
+                    command = ["brightnessctl", "set", str(level) + "%"]
+                else:
+                    command = [
+                        "wpctl",
+                        "set-volume",
+                        "@DEFAULT_AUDIO_SINK@",
+                        str(level) + "%",
+                    ]
+                self.qtile.spawn(command)
+                self.status[kind] = level
                 self.draw()
                 return
         if button == 1:
             for a, b, w, h, action in self.hits:
                 if a <= x < a + w and b <= y < b + h:
                     if x < self.base and isinstance(action, str):
-                        root = self.path[0] if self.path else self.mode
+                        root = self.path[0][0] if self.path else self.mode
                         self.show(None if root == action else action)
                     else:
+                        for index, _, ry, _, _ in self.row_bounds:
+                            if ry == b:
+                                self.selected = index
+                                break
                         self.run(action)
                     return
-
-    def meters(self, d, x, y, w):
-        step = 56 if self.bar.height >= 820 else 48
-        for i, label in enumerate(("Volume", "Mic")):
-            cy = y + (step - 6) / 2
-            paint.box(d, x, y, w, step - 6, "262626")
-            paint.symbol(d, "VOL", x + 26, cy)
-            paint.text(d, label, x + 48, cy)
-            reading = self.status.get("mic", "—")
-            if not i:
-                level = self.status.get("volume")
-                reading = "—" if level is None else str(level) + "%"
-                sx, length = x + 123, w - 191
-                paint.box(d, sx, cy - 3, length, 6, "555555", 3)
-                if level is not None:
-                    fill = round(level * length / 100)
-                    if fill:
-                        paint.box(d, sx, cy - 3, fill, 6, lime, 3)
-                    paint.box(d, sx + fill - 7, cy - 7, 14, 14, lime, 7)
-                    self.slider = (self.base + sx, cy, length)
-            elif not preview:
-                self.hits.append(
-                    (
-                        self.base + x,
-                        y,
-                        w,
-                        step - 6,
-                        ["wpctl", "set-mute", "@DEFAULT_AUDIO_SOURCE@", "toggle"],
-                    )
-                )
-            paint.text(d, reading, x + w - 15, cy, muted, "sans bold", 1)
-            y += step
-        return y
 
     def draw(self):
         if self.finalized:
@@ -392,161 +498,135 @@ class Rail(_Widget):
         d.clear(paint.clear)
         pad, _ = paint.spacing(self.bar.screen.width)
         h = self.bar.height
-        w = d.width - 48
-        x = 24
+        x = pad + 14
+        w = d.width - 2 * x
         self.row_bounds = []
-        offset = round(45 * max(0, 1 - (time.monotonic() - self.opened) / 0.18) ** 3)
+        self.slider = None
         d.ctx.save()
-        d.ctx.translate(-offset, 0)
-        paint.shell(d, 4, pad, d.width - 8, h - 2 * pad)
-        y = pad + 36
-        paint.box(d, x + 3, y - 14, 10, 28, lime, 1, -0.25)
-        paint.box(d, x + 17, y - 14, 3, 28, lime, 1, -0.25)
-        title = titles[self.mode]
-        if self.path:
-            paint.box(d, x + 29, y - 14, 32, 28, lime, 7)
-            paint.text(d, "❮", x + 45, y, ink, paint.heavy, 0.5)
-            self.hits.append((self.base + x + 26, y - 18, 38, 36, ("back", None)))
-        inset = 72 if self.path else 30
-        paint.text(
-            d,
-            title.upper(),
-            x + inset,
-            y,
-            white,
-            paint.heavy,
-            limit=max(1, w - inset - 70),
-        )
-        paint.box(d, x + w - 62, y - 14, 62, 28, "343434", 7)
-        paint.text(
-            d,
-            "×" if self.path else "ESC ×",
-            x + w - 31,
-            y,
-            white,
-            "monospace bold",
-            0.5,
-        )
-        self.hits.append((self.base + x + w - 62, y - 18, 62, 36, ("cancel", None)))
-        y += 32
-        if self.mode == "date":
-            month.draw(self, x, y, w, h - pad - 18)
-            d.ctx.restore()
-            d.draw()
-            return
-        if self.mode in search_modes:
-            paint.box(d, x, y, w, 46, "242424", 10)
-            paint.box(d, x, y, w, 46, lime, 10, stroke=2)
-            paint.text(
-                d,
-                self.query + "▏" if self.query else "Search " + title.lower() + "…",
-                x + 14,
-                y + 23,
-                white if self.query else "bbbbbb",
-                limit=w - 26,
-            )
-            y += 64
-        if self.mode == "control" and w > 245:
-            y = self.meters(d, x, y, w)
-        self.rows = [
-            item for item in self.items if self.query.casefold() in item[0].casefold()
-        ]
-        self.selected = min(self.selected, max(0, len(self.rows) - 1))
-        step = 56 if h >= 820 else 48
-        available = h - pad - y - 12
-        if self.mode in sections:
-            step = max(step, min(112, available // len(sections[self.mode])))
-        count = max(1, available // step)
-        start = self.selected // count * count
+        paint.shell(d, 4, pad, d.width - pad - 4, h - 2 * pad)
+        tag = "  /  ".join(titles[p[0]].upper() for p in self.path)
+        if self.mode == "data":
+            tag = "LIVE   /   3 SEC"
+        elif self.mode == "date":
+            tag = "LOCAL TIME"
+        zero.header(d, x + 6, pad + 47, w - 16, titles[self.mode], tag)
+        y = pad + 90
+        available = h - pad - y - 24
+        if self.mode in read_only:
+            (month if self.mode == "date" else dashboard).draw(self, x, y, w, available)
+        else:
+            self.actions(d, x, y, w, available)
+        d.ctx.restore()
+        d.draw()
+
+    def actions(self, d, x, y, w, h):
+        self.filter_rows()
+        footer = y + h - 20
+        self.hits.append((self.base + x, footer - 18, 115, 36, ("back", None)))
+        paint.text(d, "❮  BACK" if self.path else "ESC  CLOSE", x + 6, footer, lime, paint.heavy)
+        help_text = "J K   Move     H L   Back / Select     /   Search" if w > 610 else "H J K L    /"
+        if self.searching:
+            help_text = "Enter   Apply     Esc   Cancel"
+        elif self.mode == "confirm":
+            help_text = "J K   Move     H L   Back / Select"
+        paint.text(d, help_text, x + w - 6, footer, muted, paint.heavy, 1, limit=w - 136)
+        h -= 52
+        if self.searching or self.query:
+            zero.search(d, x, y, w, self.query, self.searching, len(self.rows))
+            y += 72
+            h -= 72
+        if w > 820:
+            nav = min(settings.get("contextWidth", 380), round(w * .32))
+            self.context(d, x, y, nav, h)
+            x += nav + 20
+            w -= nav + 20
+        zero.card(d, x, y, w, h)
+        x += 16
+        y += 14
+        w -= 32
+        h -= 28
+        if self.mode in ("volume", "brightness", "audio"):
+            key = "volume" if self.mode == "audio" else self.mode
+            level = self.status.get(key)
+            if level is not None:
+                zero.progress(d, x + 16, y + 20, w - 120, level)
+                paint.text(d, f"{level}%", x + w - 18, y + 26, white, paint.heavy, 1)
+                self.slider = (self.base + x + 16, y + 26, w - 120, key)
+                y += 60
+                h -= 60
         if not self.rows:
-            paint.text(d, "No matches" if self.query else "…", x + 14, y + 20, muted)
-        for i, (label, action) in enumerate(self.rows[start : start + count], start):
+            paint.text(d, "No matches" if self.query else "Loading…", x + 20, y + 28, muted)
+            return
+        step = min(94 if self.mode in sections else 68, max(46, h // len(self.rows)))
+        count = max(1, h // step)
+        start = self.selected // count * count
+        for i, (label, action) in enumerate(self.rows[start:start + count], start):
             rh = step - 6
             cy = y + rh / 2
             self.hits.append((self.base + x, y, w, rh, action))
             self.row_bounds.append((i, x, y, w, rh))
-            active = (
-                action is not None
-                and (self.keyboard or self.pointer_row is not None)
-                and (
-                    self.pointer_row if self.pointer_row is not None else self.selected
-                )
-                == i
-            )
+            active = i == self.selected
             color = ink if active else white
-            paint.box(
-                d, x, y, w, rh, lime if active else "262626", 10, -0.08 if active else 0
-            )
-            name = paint.symbols.get(action) if isinstance(action, str) else None
-            if self.mode == "apps" and not name:
-                name = "CLI" if isinstance(action, tuple) else "APP"
+            if active:
+                paint.box(d, x + 4, y, w - 8, rh, lime, 8, -.13)
+            elif i != start:
+                paint.box(d, x + 8, y - 3, w - 16, 1, "39393c")
+            icon = paint.symbols.get(action) if isinstance(action, str) else None
+            if self.mode == "apps":
+                icon = "CLI" if isinstance(action, tuple) else "APP"
+            tx = x + 22
+            if icon:
+                paint.symbol(d, icon, x + 34, cy, color)
+                tx += 38
+            detail = self.mode in sections and step >= 68
             info = ""
-            if self.mode in sections:
-                info = (
-                    self.battery
-                    if action == "power"
-                    else self.status.get(action, shortcuts.get(action, ""))
-                )
-            tx = x + 14
-            detail = self.mode in sections and step >= 76 and w >= 280
+            if isinstance(action, str):
+                info = self.battery if action == "power" else self.status.get(action, shortcuts.get(action, ""))
+                if self.mode == "devices" and action != "ime":
+                    info = "—" if info is None else f"{info}%"
+                paint.symbol(d, "NEXT", x + w - 26, cy, color, .8)
             if detail:
-                paint.box(d, x + 13, cy - 22, 45, 44, ink, 10, -0.09)
-                paint.symbol(d, name, x + 35, cy, lime)
-                tx = x + 74
-                paint.text(
-                    d,
-                    hints[action],
-                    tx,
-                    cy + 13,
-                    ink if active else muted,
-                    limit=w - 110,
-                )
-            elif name:
-                paint.symbol(d, name, x + 26, cy, color)
-                tx += 32
-            suffix = "›" if isinstance(action, str) else ""
-            if self.mode == "apps" and name == "CLI":
-                suffix = "Enter"
-            if info and w >= 250:
-                paint.text(
-                    d,
-                    info,
-                    x + w - 35,
-                    cy - 12 if detail else cy,
-                    ink if active else muted,
-                    "sans bold",
-                    1,
-                    w - 226 if detail else w - 180,
-                )
-            if suffix:
-                paint.text(
-                    d,
-                    suffix,
-                    x + w - 15,
-                    cy,
-                    ink if active else muted,
-                    "monospace bold",
-                    1,
-                )
-            paint.text(
-                d,
-                label,
-                tx,
-                cy - 12 if detail else cy,
-                color,
-                paint.heavy if detail else "sans bold",
-                limit=110 if info and w >= 250 else x + w - tx - 14 - len(suffix) * 10,
-            )
+                paint.text(d, hints[action], tx, cy + 13, ink if active else muted, limit=w - 120)
+            if self.mode == "devices" and w > 540 and action != "ime":
+                zero.progress(d, x + w * .56, cy - 10 if detail else cy - 6, w * .44 - 130, self.status.get(action), ink if active else lime)
+            end = x + w - 48
+            if info and w > 440:
+                paint.text(d, info, end, cy - 12 if detail else cy, color, paint.heavy, 1, limit=w * .32)
+                end -= w * .32 + 12
+            state = self.toggle_state(label)
+            if state is not None:
+                zero.switch(d, end - 38, cy, state)
+                end -= 64
+            paint.text(d, label, tx, cy - 12 if detail else cy, color, paint.heavy if detail else "sans bold", limit=end - tx)
             y += step
-        if len(self.rows) > count:
-            paint.text(
-                d,
-                f"{start // count + 1} / {(len(self.rows) + count - 1) // count}",
-                x + w,
-                h - pad - 14,
-                muted,
-                "monospace bold",
-                1,
-            )
-        d.ctx.restore()
-        d.draw()
+
+    def toggle_state(self, label):
+        if label == "Toggle input method":
+            return self.status.get("ime_active")
+        if label == "Toggle mute" and self.status.get("audio"):
+            return self.status["audio"] == "Muted"
+        if label == "Toggle microphone" and self.status.get("mic"):
+            return self.status["mic"] == "On"
+        return None
+
+    def context(self, d, x, y, w, h):
+        zero.card(d, x, y, w, h)
+        if self.path and self.path[-1][0] in sections:
+            parent, index, query = self.path[-1]
+            modes = [m for m in sections[parent] if matches(titles[m], m, query)]
+            step = min(66, (h - 36) / len(modes))
+            for i, m in enumerate(modes):
+                cy = y + 18 + step * (i + .5)
+                if i == index:
+                    paint.box(d, x + 18, cy - step * .42, w - 36, step * .84, "38393a", 8, -.13)
+                color = lime if i == index else muted
+                paint.symbol(d, paint.symbols[m], x + 44, cy, color)
+                paint.text(d, titles[m], x + 70, cy, color, paint.heavy, limit=w - 96)
+        elif self.rows:
+            index = self.selected
+            label, action = self.rows[index]
+            icon = paint.symbols.get(action) if isinstance(action, str) else None
+            paint.symbol(d, icon or paint.symbols.get(self.mode, "ALL"), x + w / 2, y + h * .35, lime, min(5, w / 70))
+            paint.text(d, label, x + w / 2, y + h * .55, white, paint.heavy, .5, w - 32, scale=1.5)
+            paint.text(d, f"{index+1:02}   /   {len(self.rows):02}", x + w / 2, y + h * .66, muted, paint.heavy, .5)
+            zero.progress(d, x + 30, y + h * .76, w - 60, 100 * (index + 1) / len(self.rows))
