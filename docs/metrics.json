@@ -1,0 +1,98 @@
+{
+  "machine": "x86_64",
+  "qtile": "0.37.1",
+  "lines": {
+    "flake.nix": 64,
+    "modules/home-manager/default.nix": 33,
+    "modules/nixos/default.nix": 38,
+    "pkgs/zzzq/default.nix": 87,
+    "pkgs/zzzq/desktop/config.py": 150,
+    "pkgs/zzzq/desktop/frames.py": 73,
+    "pkgs/zzzq/desktop/geometry.py": 19,
+    "pkgs/zzzq/desktop/icons.py": 77,
+    "pkgs/zzzq/desktop/menus.py": 357,
+    "pkgs/zzzq/desktop/month.py": 162,
+    "pkgs/zzzq/desktop/paint.py": 183,
+    "pkgs/zzzq/desktop/panel.py": 552,
+    "pkgs/zzzq/desktop/settings.py": 30,
+    "pkgs/zzzq/preview.nix": 15
+  },
+  "total_lines": 1840,
+  "bytes": {
+    "source_code": 59184,
+    "package_files": 55270,
+    "wallpaper": 272693,
+    "closure_nar": 1065835440,
+    "qtile_nar": 672890424,
+    "delta_nar": 392945016,
+    "outside_system_nar": 74459944
+  },
+  "qtile_process_KiB": {
+    "idle": {
+      "Rss": 83968,
+      "Pss": 54063,
+      "Private_Clean": 88,
+      "Private_Dirty": 50168
+    },
+    "launcher": {
+      "Rss": 86912,
+      "Pss": 55616,
+      "Private_Clean": 52,
+      "Private_Dirty": 52208
+    },
+    "three_clients": {
+      "Rss": 99348,
+      "Pss": 66952,
+      "Private_Clean": 140,
+      "Private_Dirty": 61348
+    },
+    "after_20_cycles": {
+      "Rss": 99376,
+      "Pss": 66944,
+      "Private_Clean": 140,
+      "Private_Dirty": 61376
+    },
+    "after_40_cycles": {
+      "Rss": 99376,
+      "Pss": 66378,
+      "Private_Clean": 60,
+      "Private_Dirty": 61376
+    },
+    "after_60_cycles": {
+      "Rss": 99376,
+      "Pss": 66386,
+      "Private_Clean": 60,
+      "Private_Dirty": 61376
+    },
+    "idle_again": {
+      "Rss": 99396,
+      "Pss": 68026,
+      "Private_Clean": 60,
+      "Private_Dirty": 64500
+    }
+  },
+  "resolution": [
+    1280,
+    720
+  ],
+  "rail_pixels": "transparent gaps, rounded and tilted selection",
+  "rss_change_20_to_60_KiB": 0,
+  "resize_modes": [
+    [
+      1600,
+      960
+    ],
+    [
+      936,
+      1024
+    ],
+    [
+      1920,
+      1044
+    ],
+    [
+      1280,
+      720
+    ]
+  ]
+}

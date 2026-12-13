@@ -1,0 +1,38 @@
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+let
+  cfg = config.programs.zzzq;
+in
+{
+  options.programs.zzzq = {
+    enable = lib.mkEnableOption "the ZZZQ Qtile Wayland session";
+    package = lib.mkOption {
+      type = lib.types.package;
+      default = pkgs.callPackage ../../pkgs/zzzq { };
+      defaultText = lib.literalExpression "pkgs.callPackage ../../pkgs/zzzq { }";
+      description = "ZZZQ package providing a Wayland session.";
+    };
+  };
+  config = lib.mkIf cfg.enable {
+    services.displayManager.sessionPackages = [ cfg.package ];
+    services.graphical-desktop.enable = true;
+    environment.systemPackages = [ cfg.package ];
+    programs.xwayland.enable = lib.mkDefault true;
+    security.pam.services.swaylock = { };
+    security.polkit.enable = true;
+    xdg.portal = {
+      enable = true;
+      wlr.enable = true;
+      extraPortals = [ pkgs.xdg-desktop-portal-gtk ];
+      config.zzzq = {
+        default = [ "gtk" ];
+        "org.freedesktop.impl.portal.ScreenCast" = [ "wlr" ];
+        "org.freedesktop.impl.portal.Screenshot" = [ "wlr" ];
+      };
+    };
+  };
+}

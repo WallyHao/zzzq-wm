@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZZZQ — 爱芮 / 桌面交互蓝图</title>
+<link rel="stylesheet" href="style.css">
+<svg width="0" height="0" style="position:absolute">
+<filter id="ink" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">
+<!-- Compress pink midtones; isolate warm yellow and cyan accents. -->
+<feColorMatrix values=".49 1 .13 0 -.45 .49 1 .13 0 -.45 .49 1 .13 0 -.45 0 0 0 1 0"/>
+<feComponentTransfer result="gray">
+  <feFuncR type="table" tableValues=".032 .065 .112 .18 .27 .39"/>
+  <feFuncG type="table" tableValues=".036 .070 .12 .19 .28 .40"/>
+  <feFuncB type="table" tableValues=".044 .081 .131 .204 .30 .42"/>
+</feComponentTransfer>
+<feColorMatrix in="SourceGraphic" values="0 3 -3 0 -.38 0 3 -3 0 -.38 0 3 -3 0 -.38 0 0 0 1 0" result="warm"/>
+<feColorMatrix in="SourceGraphic" values="-3 3 0 0 -.38 -3 3 0 0 -.38 -3 3 0 0 -.38 0 0 0 1 0" result="cool"/>
+<feBlend in="warm" mode="lighten" result="mask"/>
+<feComposite in="gray" in2="mask" operator="arithmetic" k1="-1" k2="1" result="base"/>
+<feColorMatrix in="mask" values=".68 0 0 0 0 0 .77 0 0 0 0 0 .04 0 0 0 0 0 1 0"/>
+<feComposite in2="base" operator="arithmetic" k2="1" k3="1"/>
+</filter></svg>
+<img id="art" src="../pkgs/zzzq/aria.jpg" alt="爱芮主题壁纸">
+<div id="signal" aria-hidden="true"></div>
+<aside id="left"></aside>
+<div id="stage">
+  <div class="slot" id="start"><section id="dock" aria-labelledby="heading" inert></section></div>
+  <main></main>
+  <div class="slot" id="end"></div>
+  <output aria-live="polite"></output>
+</div>
+<aside id="right"></aside>
+<dialog class="lock"></dialog>
+<script src="app.js"></script>
+</html>
