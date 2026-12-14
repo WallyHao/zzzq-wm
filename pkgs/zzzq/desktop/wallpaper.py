@@ -19,11 +19,11 @@ def portrait():
 
 @lru_cache(maxsize=1)
 def lattice():
-    # zzzUI LoadingScreen uses a 14-pixel pitch, fading toward the left.
-    tile = cairo.ImageSurface(cairo.FORMAT_ARGB32, 14, 14)
+    # zzzUI LoadingScreen adapted to a denser grid, fading toward the left.
+    tile = cairo.ImageSurface(cairo.FORMAT_ARGB32, 10, 10)
     ctx = cairo.Context(tile)
     ctx.set_source_rgb(1, 1, 1)
-    ctx.arc(7, 7, 1.85, 0, 2 * pi)
+    ctx.arc(5, 5, 1.35, 0, 2 * pi)
     ctx.fill()
     pattern = cairo.SurfacePattern(tile)
     pattern.set_extend(cairo.EXTEND_REPEAT)
@@ -53,10 +53,24 @@ def refresh(rail):
     screen = rail.bar.screen
     if rail.finalized or not screen.group or not screen.width or not screen.height:
         return
-    if settings.get("wallpaper") or not os.getenv("ZZZQ_WALLPAPER"):
-        return
     core = rail.qtile.core
     w, h = screen.width, screen.height
+    if rail.mode == "grid":
+        # Keep the transparent overview above the hatch even on empty groups.
+        # Cancel any in-flight wallpaper blend before drawing the first frame.
+        rail.wall_fade = rail.departure = None
+        phase = (w, h, True, None, None, 1.0)
+        if rail.phase != phase:
+            render(core, screen, w, h, None, None, 1.0)
+            rail.phase = phase
+        return
+    if settings.get("wallpaper"):
+        if rail.phase:
+            screen.paint(settings["wallpaper"], screen.wallpaper_mode)
+            rail.phase = None
+        return
+    if not os.getenv("ZZZQ_WALLPAPER"):
+        return
     occupied = bool(screen.group.windows)
     pointer = None
     if not occupied and not rail.mode and settings.get("lattice", True):
@@ -67,7 +81,7 @@ def refresh(rail):
     trace = None
     if rail.departure:
         group, start, rect = rail.departure
-        t = progress(start, .14)
+        t = progress(start, .085)
         if t == 1 or rail.mode or group is not screen.group:
             rail.departure = None
         else:
@@ -81,7 +95,7 @@ def refresh(rail):
         rail.wall_fade = monotonic(), rail.phase[5]
     if rail.wall_fade:
         start, previous = rail.wall_fade
-        t = progress(start, .18)
+        t = progress(start, .115)
         mix = previous * (1 - t) + mix * t
         if t == 1:
             rail.wall_fade = None
@@ -116,7 +130,7 @@ def working(ctx, w, h):
     ctx.stroke()
 
 
-def empty(ctx, w, h, pointer):
+def empty(ctx, w, h):
     ctx.save()
     src = portrait()
     ratio = h / src.get_height()
@@ -132,32 +146,49 @@ def empty(ctx, w, h, pointer):
     fade.add_color_stop_rgba(.78, .74, .74, .78, .23)
     ctx.set_source(fade)
     ctx.mask(dots)
+
+def highlight(ctx, h, pointer):
     if pointer:
+        dots = lattice()
         x, y = pointer
         glow = cairo.RadialGradient(x, y, 0, x, y, min(340, h * .35))
-        glow.add_color_stop_rgba(0, .95, 1, .68, 1)
-        glow.add_color_stop_rgba(.33, .83, .92, .17, .83)
-        glow.add_color_stop_rgba(.74, .7, .8, .28, .22)
-        glow.add_color_stop_rgba(1, .7, .8, .28, 0)
+        glow.add_color_stop_rgba(0, .77, .85, .62, 1)
+        glow.add_color_stop_rgba(.33, .70, .79, .52, .83)
+        glow.add_color_stop_rgba(.74, .62, .71, .49, .22)
+        glow.add_color_stop_rgba(1, .62, .71, .49, 0)
+        ctx.save()
+        ctx.rectangle(x - 340, y - 340, 680, 680)
+        ctx.clip()
         ctx.set_source(glow)
         ctx.mask(dots)
+        ctx.restore()
+
+
+@lru_cache(maxsize=2)
+def backdrop(w, h, scale, occupied):
+    # Keep the static lattice, portrait and hatch out of the animation loop.
+    image = cairo.ImageSurface(cairo.FORMAT_RGB24, max(1, round(w * scale)), max(1, round(h * scale)))
+    ctx = cairo.Context(image)
+    ctx.scale(scale, scale)
+    (working if occupied else empty)(ctx, w, h)
+    return image
 
 
 def render(core, screen, w, h, pointer, trace, mix):
     # Bound the intermediate buffer on very large outputs.
     scale = min(1, 1920 / w, 1200 / h)
-    image = cairo.ImageSurface(cairo.FORMAT_RGB24, max(1, round(w * scale)), max(1, round(h * scale)))
-    ctx = cairo.Context(image)
-    ctx.scale(scale, scale)
-    if mix < 1:
-        empty(ctx, w, h, pointer)
-    if 0 < mix < 1:
-        ctx.push_group()
-        working(ctx, w, h)
-        ctx.pop_group_to_source()
-        ctx.paint_with_alpha(mix)
-    elif mix == 1:
-        working(ctx, w, h)
+    image = backdrop(w, h, scale, mix == 1)
+    if pointer or trace or 0 < mix < 1:
+        frame = cairo.ImageSurface(cairo.FORMAT_RGB24, image.get_width(), image.get_height())
+        ctx = cairo.Context(frame)
+        ctx.set_source_surface(image)
+        ctx.paint()
+        if 0 < mix < 1:
+            ctx.set_source_surface(backdrop(w, h, scale, True))
+            ctx.paint_with_alpha(mix)
+        image = frame
+        ctx.scale(scale, scale)
+        highlight(ctx, h, pointer)
     if trace:
         (x, y, width, height), t = trace
         ctx.translate(x + width / 2, y + height / 2)

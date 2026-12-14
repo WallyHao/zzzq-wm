@@ -2,7 +2,8 @@
 
 import cairocffi as cairo
 from libqtile.utils import rgb
-from paint import black, rounded, spacing
+from paint import black, rounded
+from geometry import inset
 from settings import lime
 
 try:
@@ -43,18 +44,11 @@ def render(w, h, accent):
 
 
 def bounds(client, x, y, w, h):
-    gap = min(5, w // 5, h // 5)
-    screen = client.group.screen
-    pad = min(spacing(screen.width)[0], h // 5)
-    top = pad if y == screen.dy else gap
-    bottom = pad if y + h == screen.dy + screen.dheight else gap
-    x, y, w, h = x + gap, y + top, w - 2 * gap, h - top - bottom
-    return x, y, w, h
+    return inset(client.group.screen, x, y, w, h)
 
 
-def place(client, x, y, w, h):
-    screen = client.group.screen
-    accent = lime if client.has_focus else "494949"
+def place(client, x, y, w, h, *, panel=False):
+    accent = lime if panel or client.has_focus else "494949"
     if buffer_type is None or min(w, h) < 96 or not hasattr(client, "_ptr"):
         bw = min(3, max(0, (min(w, h) - 1) // 2))
         client.place(x, y, max(1, w - 2 * bw), max(1, h - 2 * bw), bw, accent)
@@ -68,8 +62,12 @@ def place(client, x, y, w, h):
         border = ffi.new("struct qw_border *")
         border.type, border.width = buffer_type, edge
         border.buffer.surface = ffi.cast("cairo_surface_t *", surface._pointer)
-        client.float_x, client.float_y = x - screen.x, y - screen.y
+        if panel:
+            client._width, client._height = w - 2 * edge, h - 2 * edge
+        else:
+            screen = client.group.screen
+            client.float_x, client.float_y = x - screen.x, y - screen.y
         client.borderwidth, client.bordercolor = edge, accent
-        client._ptr.place(client._ptr, x, y, w - 2 * edge, h - 2 * edge, border, 1, 0)
+        client._ptr.place(client._ptr, x, y, w - 2 * edge, h - 2 * edge, border, 1, int(panel))
         client._zzzq_frame = key, surface
     client.unhide()

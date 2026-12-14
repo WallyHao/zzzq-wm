@@ -21,21 +21,33 @@ def hide(client):
 
 def place(client, *tile):
     target = frames.bounds(client, *tile)
+    if getattr(client.group.screen.left.widgets[0], "navigating", False):
+        client._target = client._rect = target
+        if getattr(client, "_entry_alpha", None) is not None:
+            client.opacity = client._entry_alpha
+            client._entry_alpha = None
+        return frames.place(client, *target)
     old = getattr(client, "_rect", None)
     entering = not old or not client.is_visible()
     if not entering and target == getattr(client, "_target", None):
         if old == target:
             frames.place(client, *target)
         return
+    # Commit the final size once. Resizing a terminal or browser on every
+    # animation frame forces relayouts and repeated full-size border uploads.
+    if entering or old[2:] != target[2:]:
+        old = target
     if entering:
-        x, y, w, h = target
-        inset = min(56, w // 9, h // 9)
-        old = x + inset, y + inset, w - inset * 2, h - inset * 2
         if getattr(client, "_entry_alpha", None) is None:
             client._entry_alpha = client.opacity
         client.opacity = .12 * client._entry_alpha
     alpha = client.opacity
     client._target = target
+    if old == target:
+        client._rect = target
+        frames.place(client, *target)
+        if getattr(client, "_entry_alpha", None) is None:
+            return
     wid, screen, start = client.wid, client.group.screen, monotonic()
 
     def step():
@@ -43,16 +55,18 @@ def place(client, *tile):
         if client._target is not target or qtile.windows_map.get(wid) is not client:
             return
         if (not client.group or client.group.screen is not screen or client.floating
-                or screen.left.widgets[0].mode):
+                or screen.left.widgets[0].covers_windows):
             client._target = client._rect = None
             if getattr(client, "_entry_alpha", None) is not None:
                 client.opacity = client._entry_alpha
                 client._entry_alpha = None
             return
-        t = progress(start, .17)
-        rect = tuple(round(a + (b - a) * t) for a, b in zip(old, target))
-        client._rect = rect
-        frames.place(client, *rect)
+        t = progress(start, .105)
+        if old != target:
+            rect = tuple(round(a + (b - a) * t) for a, b in zip(old, target))
+            if client._rect != rect:
+                client._rect = rect
+                frames.place(client, *rect)
         end = getattr(client, "_entry_alpha", None)
         if end is not None:
             client.opacity = alpha + (end - alpha) * t
@@ -77,7 +91,7 @@ def close_window(manager):
     def step():
         if manager.windows_map.get(wid) is not client:
             return
-        t = progress(start, .12)
+        t = progress(start, .085)
         if t < 1:
             client.opacity = original * (1 - t)
             manager.call_later(1 / 60, step)

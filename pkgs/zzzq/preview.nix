@@ -2,10 +2,16 @@
   writeShellApplication,
   dbus,
   desktop,
+  kitty,
+  btop,
 }:
 writeShellApplication {
   name = "zzzq-preview";
-  runtimeInputs = [ dbus ];
+  runtimeInputs = [
+    dbus
+    kitty
+    btop
+  ];
   text = ''
     : "''${WAYLAND_DISPLAY:?Start this preview inside a Wayland session}"
     unset NIRI_SOCKET DISPLAY

@@ -20,7 +20,6 @@ const paths={
  keys:'M2 5h20v14H2z M6 10h.1 M10 10h.1 M14 10h.1 M18 10h.1 M8 15h8',
  clip:'M9 5H5v16h14V5h-4 M9 3h6v4H9z M9 12h6 M9 16h4',
  lock:'M5 10h14v11H5z M8 10V7a4 4 0 1 1 8 0v3',
- proxy:'M12 2l9 4v5q0 7-9 11-9-4-9-11V6z M9 12l2 2 4-5',
  term:'M4 5l7 7-7 7 M13 19h7',
  window:'M3 4h18v16H3z M3 9h18'
 }
@@ -33,7 +32,7 @@ const pad=n=>String(n).padStart(2,'0')
 const apps=['Foot','Neovim','Firefox','Yazi']
 const spaces=[[],[1,0],[2,1,0],[3],[]]
 let ws=0,focus=0,volume=62,record=false,timer
-const devices={wifi:'Yggdrasil_5G',bt:'AirPods Pro',audio:'内置扬声器',battery:'平衡',proxy:'规则'}
+const devices={wifi:'Yggdrasil_5G',bt:'AirPods Pro',audio:'内置扬声器',battery:'平衡'}
 const command={apps:'应用启动',windows:'窗口切换',clip:'剪贴板',keys:'快捷键'}
 const shortcuts={g:['signal','壁纸特效开关'],d:['apps','启动应用'],v:['clip','剪贴板'],w:['windows','窗口切换'],c:['control','控制中心'],p:['power','电源菜单'],l:['lock','锁屏'],o:['grid','工作区总览'],s:['camera','截屏与录制'],f:['full','窗口最大化'],q:['close','关闭窗口'],a:['art','原图 / 主题映射'],'?':['keys','快捷键']}
 function rails(){
@@ -41,7 +40,7 @@ function rails(){
  panel(...spaces.map((s,i)=>btn('ws'+i,'工作区 '+(i+1),pad(i+1),'space '+(s.length?'busy ':'')+(i===ws?'active':''))))+
  panel(tool('grid','工作区总览 · O'),tool('apps','搜索 · D','search'),tool('keys','快捷键 · ?'))
  $('#right').innerHTML=btn('date','日历与天气','','clock')+
- panel(tool('wifi','网络'),tool('bt','蓝牙'),tool('audio','音频'),tool('proxy','Mihomo'),btn('battery','电池与性能',icon('battery')+'86%','meter'))+
+ panel(tool('wifi','网络'),tool('bt','蓝牙'),tool('audio','音频'),btn('battery','电池与性能',icon('battery')+'86%','meter'))+
  panel(tool('cpu','系统监控'),tool('camera',record?'结束录制':'截屏与录制'),tool('power','电源菜单'))
  if(record)$('[data-act=camera]').style.color='var(--base08)'
  clock()
@@ -95,8 +94,7 @@ const groups={
  wifi:['网络','Yggdrasil_5G','Guest','以太网','断开'],
  bt:['蓝牙','AirPods Pro','Keychron K3','断开'],
  audio:['声音输出','内置扬声器','AirPods Pro','HDMI'],
- battery:['电池 86%','节能','平衡','性能'],
- proxy:['Mihomo','规则','全局','直连','关闭']}
+ battery:['电池 86%','节能','平衡','性能']}
 let mic=true
 function control(current){
  show('控制中心','CONTROL','<label class="row">'+icon('audio')+'音量<input type="range" value="'+volume+'" oninput="volume=this.value;this.nextElementSibling.textContent=volume+\'%\'"><span>'+volume+'%</span></label>'+
