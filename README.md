@@ -1,114 +1,159 @@
 # ZZZQ
 
-独立的 Qtile Wayland 桌面。左侧单栏由 Qtile 自带的 Cairo / Pango 接口绘制，面板展开时隐藏当前屏幕上的应用窗口，在左栏右侧展开并保留圆角和外边距。收起后恢复窗口布局。默认不启动额外的 Shell 或壁纸守护进程。
+**基于 Qtile 和 Wayland 的滚动平铺桌面，提供 NixOS 会话与 Home Manager 模块。**
 
-![Qtile 无头 Wayland 会话实拍](docs/desktop.png)
-![平铺与焦点边框](docs/tiling.png)
-![应用启动](docs/launcher.png)
-![左侧控制中心](docs/panel.png)
-![数据面板](docs/data.png)
-![只读日历](docs/calendar.png)
+[快速预览](#快速预览) · [安装](#在-nixos-上接入) · [窗口管理](#窗口管理) · [快捷键](#快捷键) · [配置参考](#配置参考) · [开发与验证](#开发与验证)
 
-左栏从上到下是时间、工作区、数据、操作。时间和数据只读，点击原入口或按 Esc 收起。数据每三秒更新。CPU 折线显示最近 40 次采样和峰值，内存刻度盘显示当前占用率，旁边列出可用容量。键盘代表直接输入，地球代表已切换输入法。扬声器和太阳外圈分别表示音量和亮度，静音时扬声器上有黑底白色斜线。芯片的黄绿外圈表示 CPU，浅灰内圈表示内存。不可用的读数留空，完整名称和数值在数据面板中查看。
+![ZZZQ 空工作区，左栏依次显示时钟、工作区、系统状态和搜索入口](docs/current/desktop.png)
 
-| 入口 | 内容 |
+ZZZQ 将窗口水平排列，将工作区垂直排列。日常操作沿两个方向展开，跨工作区整理窗口时可进入总览，直接拖动窗口并预览落位。左栏、搜索、日历和通知由 Qtile 使用 Cairo 与 Pango 绘制。
+
+| [工作区总览](docs/current/overview.png) | [全局搜索](docs/current/search.png) |
 | --- | --- |
-| [Calendar](docs/calendar.png) | 日期、时间、月份、周数、当日与全年进度和可选天气 |
-| [System monitor](docs/data.png) | 处理器历史与内存占用、输入法、音量、背光、电池 |
-| [Search](docs/search.png) | 应用、窗口、工作区、剪贴板、快捷键 |
-| [Controls](docs/panel.png) | 设备、网络、蓝牙、音频、电源、Mihomo、截图录屏、会话 |
-| [Controls → Devices](docs/devices.png) | 输入法、音量、亮度、性能模式、CPU 和内存进程列表 |
+| ![总览同时呈现相邻工作区](docs/current/overview.png) | ![搜索面板悬浮在当前窗口上方](docs/current/search.png) |
+| **[系统监视器](docs/current/btop.png)** | **[日历](docs/current/calendar.png)** |
+| ![复用同一个 btop 实例查看资源曲线](docs/current/btop.png) | ![居中日历显示日期与时间进度](docs/current/calendar.png) |
 
-正文为 16 px。时钟和选中工作区优先使用 32 px 粗斜体，空间不足时缩小。内置文字使用英文，用户内容保留原文。
+## 快速预览
 
-平铺和[最大化](docs/max.png)均无标题栏。黑色圆角外框只在四角用荧光黄绿标示焦点，失焦时转为深灰。边框使用 Qtile 0.37.1 的 Wayland 内部缓冲区接口，升级 Qtile 后建议重跑渲染测试。缺少该接口或窗口可用边长不足 96 px 时回退为细直边。圆角只作用于外框，客户端内容不裁切。
+在已启用 Flakes 的 Linux 主机上，从现有 Wayland 会话运行以下命令。预览会打开嵌套的 Qtile 窗口，无需更换登录会话。
 
-面板在固定位置淡入 150 ms、淡出 120 ms，子页切换约 100 ms，列表高亮即时跟随选择。鼠标经过行间缝隙或移出列表时保留最后一项，回车与左侧详情使用相同的选中项。工作区选中块移动约 150 ms，平铺窗口入场和重排约 170 ms。用 Super + Q 关闭时先淡出 120 ms。应用自行销毁窗口时，默认壁纸层只绘制短暂收缩的轮廓，不保存窗口截图。预览中以 Alt 代替 Super。
+```sh
+nix run github:WallyHao/zzzq-wm#preview
+```
 
-## 在现有 Wayland 会话中体验
+点击预览窗口取得焦点。预览使用 **Alt** 作为主修饰键。按两次 `Alt + Enter` 打开并排终端，按 `Alt + S` 打开搜索。保存预览窗口中的工作后，按 `Alt + Shift + Q` 退出。
 
-在项目目录执行 `nix run path:.#preview`，点击 `wlroots - WL-1` 窗口。预览用 Alt 代替 Super，Alt + Return 启动终端，Alt + D 打开应用启动器，Alt + T 打开数据面板，Alt + C 打开控制中心，Alt + Shift + E 退出。先保存窗口中的工作。
-
-体验模式使用独立 D-Bus 会话，不更新宿主会话环境，不启动剪贴板监听，不提供锁屏与电源操作，设备调节为只读。启动的应用、截图和录屏仍使用本人的文件和权限。
+预览使用独立的 D-Bus 会话，禁用锁屏、电源操作和剪贴板监听。**预览中的应用仍以当前用户身份运行**，可以访问用户文件，截图和录屏也会写入磁盘。
 
 ## 在 NixOS 上接入
 
-在现有 flake 中添加本地输入。项目移动后需要更新路径。
+Flake 导出 `nixosModules.default`、`homeManagerModules.default` 和独立桌面包。支持的构建目标为 `x86_64-linux` 与 `aarch64-linux`。下例假设主机已通过 NixOS 模块启用 Home Manager，并已有用户 `alice`。
+
+### 1. 添加 Flake 输入
+
+在宿主的 `flake.nix` 中添加输入，并将 `inputs.zzzq.nixosModules.default` 加入对应主机的 `nixosSystem.modules` 列表。
 
 ```nix
-inputs.zzzq = {
-  url = "path:/home/wallyhao/Workspace/zzzq-wm";
-  inputs.nixpkgs.follows = "nixpkgs";
-};
+inputs.zzzq.url = "github:WallyHao/zzzq-wm";
 ```
 
-将下面的模块加入主机的 modules 列表。这里假设 outputs 已绑定 inputs，主机已使用 Home Manager 的 NixOS 模块。只想采用默认值时可以省略 home-manager.users 部分。
+### 2. 注册会话并选择用户
+
+将以下配置加入主机模块，把两处 `alice` 替换为实际用户名。注册的用户会自动导入 ZZZQ 的 Home Manager 模块。
 
 ```nix
 {
-  imports = [ inputs.zzzq.nixosModules.default ];
-  programs.zzzq.enable = true;
-
-  home-manager.users.wallyhao = {
-    imports = [ inputs.zzzq.homeManagerModules.default ];
-    programs.zzzq = {
-      enable = true;
-      terminal = "foot";
-      contextWidth = 380;
-      lattice = true;
-      clipboard = false;
-      weatherCity = null;
-      wallpaper = null;
-    };
+  programs.zzzq = {
+    enable = true;
+    users = [ "alice" ];
   };
+
+  home-manager.users.alice.programs.zzzq.suite.enable = true;
 }
 ```
 
-旧的 panelWidth 自动迁移至 contextWidth，只限制操作页的上下文列宽，窄屏自动隐藏该列。lattice 设为 false 时关闭指针附近的提亮效果。使用自定义 wallpaper 时由 Qtile 直接加载图片。
+按主机原有流程构建并启用配置，然后在登录管理器中选择 **ZZZQ**。使用独立 Home Manager 时，省略 `users`，在用户配置中导入 `inputs.zzzq.homeManagerModules.default` 并设置 `programs.zzzq.enable = true`。
 
-系统模块注册 ZZZQ 登录会话并安装 zzzq 命令。不会更改默认会话或覆盖 ~/.config/qtile。使用显示管理器时选择 ZZZQ；用 greetd 的 `initial_session` 直接启动时，zzzq 会把 `WAYLAND_DISPLAY` 等导入 systemd 用户管理器并启动 `graphical-session.target`，Mako、Fcitx5 和 Polkit 等用户服务因此会随会话启动。Home Manager 模块只写入 ~/.config/zzzq/settings.json。
+### 3. 选择应用管理方式
 
-## 工作流
+| 模式 | 配置 | 适用场景 |
+| --- | --- | --- |
+| 完整套件 | `suite.enable = true` | 新环境。默认启用 Kitty、Zsh、Powerlevel10k、btop、GTK 和 Maple Mono，按需配置 Fcitx5。 |
+| 按需集成 | `suite.enable = false`（默认） | 已有桌面配置。由宿主声明应用，ZZZQ 为已启用的组件提供样式。 |
 
-| 按键 | 功能 |
-| --- | --- |
-| Super + Return / Q / F | 终端、关闭当前窗口、在智能与单窗布局间切换 |
-| Super + 方向键 | 循环切换焦点 |
-| Super + 数字 / Super + Shift + 数字 | 切换工作区、移动窗口，0 对应第十区 |
-| Super + D / W / V / Shift + / | 应用、窗口、剪贴板、快捷键 |
-| Super + Space / Shift + T | 搜索主页、日历 |
-| Super + Tab | 工作区列表 |
-| Super + T / C / P / L | 数据面板、控制中心、会话操作、swaylock |
-| Print 或 Super + S | 截图与录屏，保存至 ~/Pictures/Screenshots 和 ~/Videos |
-| Esc / Super + Esc | Esc 返回上一级，在顶层或快捷键直达页收起。Super + Esc 直接收起 |
+已有应用的用户可将以下示例加入 **Home Manager** 配置，替换上一步的套件设置。示例保留宿主的 GTK 主题，并启用终端、提示符和系统监视器集成。
 
-操作页参考 [Yazi 导航](https://yazi-rs.github.io/docs/quick-start/)。上下键或 k / j 移动，右键或 l 进入或执行，左键或 h 返回并保留父级选中项和过滤词。按 / 进入[搜索状态](docs/filter.png)，[控制中心的搜索框](docs/controls-filter.png)会显示匹配数量，此时 hjkl 作为普通字符输入。按 Enter 确认过滤，再按 Enter 或 l 执行。Esc 先退出搜索或清空过滤。支持 ASCII 查询、滚轮和点击。预览中将 Super 换成 Alt。
+```nix
+{ pkgs, ... }:
+{
+  programs.zzzq = {
+    suite.enable = false;
+    targets.gtk.enable = false;
+    p10k.package = pkgs.zsh-powerlevel10k;
+  };
 
-单窗铺满，双窗沿长边均分，横屏三窗主从，更多窗口按网格分配。Qtile 不添加标题栏，应用自行绘制的装饰由应用决定。
-
-## 资源测试
-
-在项目根目录执行以下命令。测试不会切换登录会话。
-
-```sh
-nix build path:. --no-link
-nix flake check path:.
-nix run path:.#metrics
+  programs.kitty.enable = true;
+  programs.zsh.enable = true;
+  programs.btop.enable = true;
+  home.packages = [ pkgs.maple-mono.NF-CN ];
+}
 ```
 
-- [模块和布局检查](tests/default.nix) 验证 NixOS 会话注册、Home Manager 参数、桌面文件和 128 组几何用例。flake check 同时构建测试程序，实际测量通过第三条命令运行，避免缓存历史内存值。
-- [渲染检查](tests/appearance.py) 在同一无头会话中显示和隐藏左栏，逐像素比对分组留白处的壁纸，检查选中块的圆角与倾斜。还会取样平铺与最大化窗口的四角与边线中点颜色，检查搜索入口只有一个。随后用[独立会话的输出管理测试客户端](tests/headless.py)依次切换至 1600×960、936×1024、1920×1044 和 1280×720，逐次检查组件注册数、绘图表面数量、工作区点击与底部入口。随 metrics 自动运行。
-- [资源测试](tests/metrics.py) 在独立 D-Bus 和临时 HOME 下启动 headless Qtile、三个 Foot 窗口，检查无重叠、左侧预留空间、面板展开时隐藏平铺和浮动窗口、只读信息页、连续按键导航、鼠标跨行与分隔线焦点、点阵亮度和间隙像素、面板边距、面板淡入淡出与壁纸双向过渡的中间帧、收起恢复和 60 次开关。每阶段读取 /proc/PID/smaps_rollup 七次取中位数。RSS 含共享页，PSS 按比例分摊共享页，仅计 Qtile 进程。查看[本次报告](docs/metrics.json)。
-- 行数统计 flake、模块和运行代码的物理行，包含注释和空行，排除文档、测试、锁文件和网页。包文件、独立壁纸按文件长度计。闭包使用未压缩 NAR 字节数，包含运行依赖。outside_system_nar 排除 /run/current-system 已引用的路径，其他用户配置、历史世代、构建依赖及文件系统压缩均可能影响实际磁盘增量。
-- 测试环境为 x86_64-linux、单屏 1280×720、Pixman。未覆盖真实 GPU、热插拔、硬件切换和 PAM 解锁。
+## 窗口管理
 
-## 首版边界
+**滚动平铺。** 单个窗口占满可用区域，第二个窗口与其并排。继续打开窗口时，当前工作区保留两列视口。焦点越过视口边缘后，窗口沿水平方向滚动。每个工作区分别记录视口位置。
 
-- 网络使用 NetworkManager 已保存连接，蓝牙管理已配对设备。音量和输出设备依赖 wpctl，性能模式依赖 powerprofilesctl。进程列表仅在打开对应页面时采样。Mihomo 通过已有 /etc/yggdrasil/proxy-panel 读取状态和开关，鉴权由主机提供。模块不会替换主机的网络、蓝牙或音频服务。
-- 持久剪贴板可能记录敏感文字，默认关闭。开启后通过 wl-paste 和 cliphist 保存文本。天气默认关闭，设置城市后打开日历会通过 curl 请求 wttr.in。
-- Qtile 0.37.1 下 Foot 报告缺少 Wayland 文本输入协议，中文输入需在实际应用中验证。锁屏调用 swaylock。窗口总览为文本列表。
+**工作区总览。** 按 `Super + Tab` 查看两个工作区。左右方向键选择窗口，上下方向键切换工作区，按 `Enter` 确认。按 `Esc` 或再次按 `Super + Tab` 退出。浏览总览会保留原有平铺布局和窗口尺寸。
 
-## 视觉来源
+**调整位置。** 在总览中按 `Shift + 方向键` 移动窗口，或将缩略图拖到目标位置。悬停时，目标工作区会预先排出插入后的布局。
 
-- 默认壁纸来自用户提供的 24.jpg，AI 重绘去背景后存为 [portrait.webp](pkgs/zzzq/portrait.webp)。构建期用 ImageMagick 提取透明边界，叠加深浅两层描边和斜纹。运行期由 Qtile Wayland 壁纸层绘制固定点阵，靠近指针的点逐渐提亮。空工作区显示人物，当前工作区有应用时显示全屏深灰斜纹。两种壁纸在 180 ms 内交叉淡化，快速切换时从当前混合比例反向过渡。打开面板不改变壁纸类型。原图未修改，分发前请核对原素材授权。
-- [zzzUI](https://github.com/maosensen/zzzUI/tree/7041c6cdd4348bac45a86a7d406926a96d844ee1/src/components) 的 settings-menu、switch、progress、loading-screen 和图标由 Cairo 移植。保留 [MIT 许可](pkgs/zzzq/LICENSE.zzzUI)，图标路径在 icons.py，共用组件在 zero.py。旧版[网页蓝图](blueprint/index.html)仅供对照。
+| [拖动窗口](docs/current/overview-drag.png) | [预览插入位置](docs/current/overview-insert.png) |
+| --- | --- |
+| ![拖动中的窗口保留焦点边框](docs/current/overview-drag.png) | ![目标工作区为拖入窗口预留空间](docs/current/overview-insert.png) |
+
+### 触控板
+
+| 三指手势 | 动作 | 键盘 |
+| --- | --- | --- |
+| 左滑 / 右滑 | 选择右侧 / 左侧窗口 | `Super + L` / `Super + H` |
+| 上滑 / 下滑 | 进入下方 / 上方工作区 | `Super + J` / `Super + K` |
+
+## 快捷键
+
+正式会话使用 **Super**。方向键与对应的 H、J、K、L 等效。启动器支持直接输入，按使用频率排列应用，使用方向键选择并按回车启动。
+
+| 快捷键 | 动作 |
+| --- | --- |
+| `Super + Enter` | 打开终端 |
+| `Super + S` / `Super + D` | 打开全局搜索 / 应用启动器 |
+| `Super + Tab` | 进入或退出工作区总览 |
+| `Super + W` / `Super + O` | 查看窗口列表 / 工作区列表 |
+| `Super + 数字` | 切换到指定工作区 |
+| `Super + Shift + 数字` | 将当前窗口移至指定工作区 |
+| `Super + F` / `Super + Q` | 切换平铺与最大化 / 关闭当前窗口 |
+| `Super + E` / `Super + Shift + E` | 打开系统监视器 / 日历 |
+| `Super + Shift + S` 或 `Print` | 打开截图与录屏菜单 |
+| `Super + V` | 查看剪贴板历史，需显式启用 |
+| `Super + P` / `Super + Shift + L` | 打开会话菜单 / 锁屏 |
+| `Super + Shift + /` | 查看快捷键列表 |
+
+## 配置参考
+
+[NixOS 模块](modules/nixos/default.nix)负责会话注册、XWayland、锁屏 PAM 和桌面门户。[Home Manager 模块](modules/home-manager/default.nix)生成 `~/.config/zzzq/settings.json` 并管理用户级集成。下列选项均位于 Home Manager 的 `programs.zzzq` 下。
+
+| 选项 | 默认行为 |
+| --- | --- |
+| `targets.<name>.enable` | 各目标默认开启。可分别关闭 `kitty`、`zsh`、`btop`、`fcitx5`、`gtk` 和 `mako` 集成。 |
+| `terminal` | 优先使用已启用的 Kitty，其次为 Foot。可指定终端命令。 |
+| `monitor.enable` | 同时启用 Kitty 和 btop 时提供监视面板。收起面板后继续采样，重新打开时保留历史曲线。 |
+| `notifications.enable` | Home Manager 未启用 Mako 时使用 Qtile 内置通知。默认显示 5 秒。 |
+| `gtk.palette` / `gtk.polarity` | 默认使用内置 Base16 色板与深色模式，可接入宿主色板及明暗偏好。 |
+| `fcitx5.manageService` | 完整套件在没有系统输入法或外部服务时接管用户级 Fcitx5。 |
+| `clipboard` | 默认关闭。开启后持久保存文本历史，可能包含敏感信息。 |
+| `weatherCity` | 默认关闭。指定城市后，打开日历时会向 wttr.in 请求天气。 |
+| `wallpaper` | 默认使用内置壁纸，可指定图片路径。 |
+
+GTK 集成为 [GTK3](docs/current/gtk3.png) 和 [GTK4](docs/current/gtk4.png) 分别生成样式，应用保留原有工具包。若由 ZZZQ 管理 GTK，请关闭其他模块中重复写入 GTK 主题的配置。已有系统级 Fcitx5 时，由宿主管理引擎和词库。
+
+更多示例见[应用集成与迁移指南](docs/integration.md)，包括终端配色、Rime、通知及不同屏幕尺寸下的实拍。
+
+## 开发与验证
+
+```sh
+git clone https://github.com/WallyHao/zzzq-wm.git
+cd zzzq-wm
+nix build --no-update-lock-file path:. --no-link
+nix flake check --no-update-lock-file path:.
+nix run --no-update-lock-file path:.#metrics
+```
+
+- `flake check` 检查模块、布局几何和模拟设备，并构建测试程序。
+- `#metrics` 在临时 HOME 和独立 D-Bus 会话中启动无头 Qtile，验证键鼠交互、窗口布局、渲染和连续开关面板，输出资源测量结果。
+- 窗口边框、总览和动画依赖 Qtile 与 wlroots 的内部接口。升级依赖时应复测渲染和交互。真实 GPU、触控板、无线设备和 PAM 解锁需在实机上另行验证。
+
+[会话入口](pkgs/zzzq/desktop/config.py) · [窗口导航](pkgs/zzzq/desktop/navigation.py) · [总览](pkgs/zzzq/desktop/grid.py) · [面板](pkgs/zzzq/desktop/panel.py) · [测试](tests/default.nix)
+
+## 素材与许可
+
+部分控件和图标移植自 [zzzUI](https://github.com/maosensen/zzzUI/tree/7041c6cdd4348bac45a86a7d406926a96d844ee1/src/components)，保留其 [MIT 许可声明](pkgs/zzzq/LICENSE.zzzUI)。[默认壁纸人物](pkgs/zzzq/portrait.webp)由项目提供的 `24.jpg` 经 AI 重绘及背景移除得到。再次分发素材前请核对原始授权。
