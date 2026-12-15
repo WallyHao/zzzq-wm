@@ -4,15 +4,17 @@
 
 [快速预览](#快速预览) · [安装](#在-nixos-上接入) · [窗口管理](#窗口管理) · [快捷键](#快捷键) · [配置参考](#配置参考) · [开发与验证](#开发与验证)
 
-![ZZZQ 空工作区，左栏依次显示时钟、工作区、系统状态和搜索入口](docs/current/desktop.png)
+![两个 Kitty 终端并排平铺，左侧查看项目目录，右侧阅读终端配色配置](docs/current/tiling.png)
 
-ZZZQ 将窗口水平排列，将工作区垂直排列。日常操作沿两个方向展开，跨工作区整理窗口时可进入总览，直接拖动窗口并预览落位。左栏、搜索、日历和通知由 Qtile 使用 Cairo 与 Pango 绘制。
+ZZZQ 将同一工作区的窗口横向排列，工作区则上下排列。左右移动焦点可以滚动浏览窗口，上下切换工作区可以在不同任务之间跳转。[工作区总览](#窗口管理)支持跨工作区拖放，松手前就能看到窗口将落在哪里。
 
-| [工作区总览](docs/current/overview.png) | [全局搜索](docs/current/search.png) |
+| [空工作区](docs/current/desktop.png) | [日历](docs/current/calendar.png) |
 | --- | --- |
-| ![总览同时呈现相邻工作区](docs/current/overview.png) | ![搜索面板悬浮在当前窗口上方](docs/current/search.png) |
-| **[系统监视器](docs/current/btop.png)** | **[日历](docs/current/calendar.png)** |
-| ![复用同一个 btop 实例查看资源曲线](docs/current/btop.png) | ![居中日历显示日期与时间进度](docs/current/calendar.png) |
+| ![空工作区显示内置壁纸和左侧状态栏](docs/current/desktop.png) | ![日历显示六周日期及日、月、年进度](docs/current/calendar.png) |
+| **[全局搜索](docs/current/search.png)** | **[系统监视器](docs/current/btop.png)** |
+| ![在两个终端上方打开搜索面板](docs/current/search.png) | ![btop 显示 CPU、内存、磁盘和网络活动](docs/current/btop.png) |
+
+这些画面取自 1600 × 900 的独立 Wayland 会话。首图中的两个 Kitty 窗口运行 Zsh，使用 Powerlevel10k 提示符，分别用 `eza` 和 `bat` 查看目录和[终端配色](modules/home-manager/terminal.nix)。btop 的进程列表按 `kitty` 过滤。左栏、搜索、日历和通知由 Qtile 使用 Cairo 与 Pango 绘制。
 
 ## 快速预览
 
@@ -22,7 +24,12 @@ ZZZQ 将窗口水平排列，将工作区垂直排列。日常操作沿两个方
 nix run github:WallyHao/zzzq-wm#preview
 ```
 
-点击预览窗口取得焦点。预览使用 **Alt** 作为主修饰键。按两次 `Alt + Enter` 打开并排终端，按 `Alt + S` 打开搜索。保存预览窗口中的工作后，按 `Alt + Shift + Q` 退出。
+点击预览窗口取得焦点。预览使用 **Alt**，正式会话使用 **Super**。
+
+1. 连按两次 `Alt + Enter` 打开并排终端。再打开一个终端，用 `Alt + ←` 和 `Alt + →` 体验横向滚动。
+2. 按 `Alt + Tab` 进入总览，将一个终端拖到下方工作区。按 `Esc` 退出总览。
+3. 按 `Alt + S` 打开搜索，或按 `Alt + Shift + E` 查看日历。
+4. 保存预览中的工作后，按 `Alt + Shift + Q` 退出预览。
 
 预览使用独立的 D-Bus 会话，禁用锁屏、电源操作和剪贴板监听。**预览中的应用仍以当前用户身份运行**，可以访问用户文件，截图和录屏也会写入磁盘。
 
@@ -86,7 +93,9 @@ inputs.zzzq.url = "github:WallyHao/zzzq-wm";
 
 **工作区总览。** 按 `Super + Tab` 查看两个工作区。左右方向键选择窗口，上下方向键切换工作区，按 `Enter` 确认。按 `Esc` 或再次按 `Super + Tab` 退出。浏览总览会保留原有平铺布局和窗口尺寸。
 
-**调整位置。** 在总览中按 `Shift + 方向键` 移动窗口，或将缩略图拖到目标位置。悬停时，目标工作区会预先排出插入后的布局。
+![工作区总览中，上方工作区有三个 Kitty 终端，下方有两个](docs/current/overview.png)
+
+**调整位置。** 在总览中按 `Shift + 方向键` 移动窗口，或将缩略图拖到目标位置。下图将上排最左侧的终端拖到下排两个窗口之间。虚线框标出落点，两侧窗口会自动让出空间。
 
 | [拖动窗口](docs/current/overview-drag.png) | [预览插入位置](docs/current/overview-insert.png) |
 | --- | --- |
